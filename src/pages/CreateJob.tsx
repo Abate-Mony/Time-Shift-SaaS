@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useQuery } from "@tanstack/react-query"
@@ -10,12 +10,14 @@ import dayjs from "dayjs"
 import {
   Form,
   redirect,
+  useBlocker,
   useLoaderData,
   useNavigate,
   useNavigation,
   useSearchParams,
   useSubmit,
   type ActionFunctionArgs,
+  type BlockerFunction,
   type Params,
 } from "react-router"
 
@@ -27,6 +29,17 @@ import type { ComboboxSite } from "@/components/site/SiteCombobox"
 import { defaultRecurring, type RecurringState } from "@/components/RecurringJobSection"
 
 import { CreateJobProvider, type ScheduleDay, type ScheduleMode, type SelectedWorker } from "@/components/create-job/CreateJobContext"
+import { Button } from "@/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { AIJobDraftDialog } from "@/components/create-job/AIJobDraftDialog"
 import { JobAttachmentField } from "@/components/create-job/JobAttachmentField"
 import type { AIJobDraftResponse } from "@/utils/api-request-functions"
@@ -555,6 +568,42 @@ export function CreateJob() {
     } finally {
       submitGuardRef.current = false
     }
+  }
+
+  // ── Unsaved-changes guard ───────────────────────────────────
+  // Local state (selectedWorkers etc.) isn't tracked by react-hook-form, so
+  // isDirty alone would miss "picked workers but never typed into a field".
+  const hasUnsavedChanges = form.formState.isDirty || selectedWorkers.length > 0
+
+  const shouldBlock = useCallback<BlockerFunction>(
+    ({ currentLocation, nextLocation }) =>
+      hasUnsavedChanges && !isFormSubmitting && currentLocation.pathname !== nextLocation.pathname,
+    [hasUnsavedChanges, isFormSubmitting]
+  )
+  const blocker = useBlocker(shouldBlock)
+  // AlertDialogAction/Cancel close the dialog themselves, firing
+  // onOpenChange(false) in the same tick as our own proceed() call below —
+  // this stops that from resetting the navigation right after we told the
+  // blocker to proceed with it.
+  const leavingRef = useRef(false)
+
+  // A real tab close/refresh can't show our dialog — browsers only ever
+  // render their own generic "leave site?" prompt there and ignore any
+  // custom text, so this just covers that one case the blocker above can't.
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (hasUnsavedChanges && !isFormSubmitting) {
+        e.preventDefault()
+        e.returnValue = ""
+      }
+    }
+    window.addEventListener("beforeunload", handler)
+    return () => window.removeEventListener("beforeunload", handler)
+  }, [hasUnsavedChanges, isFormSubmitting])
+
+  const handleSaveDraftAndLeave = () => {
+    blocker.reset?.()
+    doSubmit("draft")
   }
 
   // ── Client rate handling ──────────────────────────────────
@@ -1130,6 +1179,47 @@ export function CreateJob() {
             onCancel={() => navigate(lockedFromQuote ? `/quotes/${lockedFromQuote.quoteId}` : lockedFromBookingRequest ? "/requests" : "/jobs")}
           />
         </Form>
+
+        <AlertDialog
+          open={blocker.state === "blocked"}
+          onOpenChange={(open) => {
+            if (!open && !leavingRef.current) blocker.reset?.()
+            leavingRef.current = false
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-500/15 flex items-center justify-center mb-1">
+                <AlertTriangle size={18} className="text-amber-600 dark:text-amber-400" />
+              </div>
+              <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+              <AlertDialogDescription>
+                You have unsaved changes on this job. Leaving now discards them — or save what you've entered so far as a draft and finish it later.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="sm:justify-between">
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={scheduleMode === "multi" || submittingAs !== null}
+                  title={scheduleMode === "multi" ? "Drafts are for single-day jobs — publish to book several days" : undefined}
+                  onClick={handleSaveDraftAndLeave}
+                >
+                  {submittingAs === "draft" && <Loader2 size={14} className="animate-spin" />}
+                  Save as draft
+                </Button>
+                <AlertDialogAction
+                  className="bg-red-600 hover:bg-red-700"
+                  onClick={() => { leavingRef.current = true; blocker.proceed?.() }}
+                >
+                  Leave without saving
+                </AlertDialogAction>
+              </div>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </CreateJobProvider>
   )
