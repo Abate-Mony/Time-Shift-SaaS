@@ -516,7 +516,9 @@ export function EditJob() {
                             setValue("location", location.siteName, { shouldValidate: true })
                             setValue(
                                 "address",
-                                [location.address, location.city, location.postcode].filter(Boolean).join(", "),
+                                // Google's formatted address already ends with the town and postcode —
+                // appending them again stored "…Corsham SN13 0ES, UK, Corsham, SN13 0ES".
+                location.address || [location.city, location.postcode].filter(Boolean).join(", "),
                                 { shouldValidate: true }
                             )
                             setValue("coordinates", { lat: location.lat, lng: location.lng }, { shouldValidate: true })
