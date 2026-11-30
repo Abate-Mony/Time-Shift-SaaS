@@ -283,8 +283,9 @@ export function CreateJob() {
   // "Several days": hand-picked dates, one job per day. "repeat" is the
   // recurring schedule above (recurring.enabled), so it's derived from that.
   const [multiMode, setMultiMode] = useState(false)
-  const [multiDays, setMultiDays] = useState<Record<string, { startTime?: string; endTime?: string }>>({})
+  const [multiDays, setMultiDays] = useState<Record<string, { startTime?: string; endTime?: string; task?: string }>>({})
   const [perDayTimes, setPerDayTimes] = useState(false)
+  const [perDayTasks, setPerDayTasks] = useState(false)
   const [selectedClient, setSelectedClient] = useState<ComboboxClient | null>(null)
   const [showApplyRate, setShowApplyRate] = useState(false)
   const [previousChargeRate, setPreviousChargeRate] = useState<number | null>(null)
@@ -403,9 +404,10 @@ export function CreateJob() {
         const own = perDayTimes ? multiDays[date] : {}
         const s = own?.startTime || startTime
         const e = own?.endTime || endTime
-        return { date, startTime: s, endTime: e, hours: shiftHoursFrom(s, e) }
+        const task = perDayTasks ? multiDays[date]?.task?.trim() || undefined : undefined
+        return { date, startTime: s, endTime: e, hours: shiftHoursFrom(s, e), task }
       })
-  }, [scheduleMode, multiDays, perDayTimes, startTime, endTime])
+  }, [scheduleMode, multiDays, perDayTimes, perDayTasks, startTime, endTime])
   const dayCount = scheduleMode === "multi" ? scheduleDays.length : 1
   const totalHours = scheduleMode === "multi" ? scheduleDays.reduce((sum, d) => sum + d.hours, 0) : shiftHours
 
@@ -928,6 +930,8 @@ export function CreateJob() {
     setMultiDays,
     perDayTimes,
     setPerDayTimes,
+    perDayTasks,
+    setPerDayTasks,
     scheduleDays,
     multiDayBlockedReason,
     selectedClient,

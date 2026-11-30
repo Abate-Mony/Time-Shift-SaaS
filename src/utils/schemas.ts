@@ -186,6 +186,9 @@ export const createJobSchema = z
 
         description: z.string().min(5, "Description is required"),
 
+        // This day's own task ("Clean room 3"), shown to the worker above the description.
+        task: z.string().max(500, "Keep the task under 500 characters").optional(),
+
         // A real Client _id (or omitted/empty — no client is legitimate,
         // e.g. internal/training work). No longer free text.
         client: z.string().optional(),

@@ -442,6 +442,18 @@ export function EditJob() {
                         </div>
 
                         <div>
+                            <Input
+                                label="Task for this day (optional)"
+                                placeholder='e.g. "Clean room 3"'
+                                maxLength={500}
+                                {...register("task")}
+                                className={cn(errors.task && "border-red-500!")}
+                            />
+                            <p className="text-[11px] text-muted-foreground mt-1">Shown to the worker at the top of the job. Only this job.</p>
+                            <FieldError message={errors.task?.message} />
+                        </div>
+
+                        <div>
                             <Textarea
                                 {...register("description")}
                                 placeholder="Brief description of the work required..."

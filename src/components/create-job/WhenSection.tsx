@@ -67,7 +67,7 @@ export function WhenSection() {
           <h2 className="text-sm font-semibold text-foreground">When is this job?</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             {scheduleMode === "multi"
-              ? "Each day you pick becomes its own job, with the same details, workers and pay."
+              ? "Each day you pick becomes its own job, with the same details, workers and pay. Days can have their own task."
               : scheduleMode === "repeat"
                 ? "Pick the first day and times, then how it repeats below."
                 : "Pick the day and times."}
@@ -130,6 +130,7 @@ export function WhenSection() {
         <p className="mt-4 text-xs text-muted-foreground">
           <span className="font-semibold text-foreground">{scheduleDays.length} job{scheduleDays.length === 1 ? "" : "s"}</span>{" "}
           will be created · {formatHours(totalHours)} per worker in total
+          {scheduleDays.some(d => d.task) && <> · {scheduleDays.filter(d => d.task).length} with their own task</>}
         </p>
       )}
     </div>
@@ -151,7 +152,7 @@ function DurationNote({ hours, overnight }: { hours: number; overnight: boolean 
 // ─── Several days ────────────────────────────────────────────────────────────
 
 function MultiDayPicker({ timeInputs }: { timeInputs: React.ReactNode }) {
-  const { multiDays, setMultiDays, perDayTimes, setPerDayTimes, scheduleDays, selectedWorkers } = useCreateJob()
+  const { multiDays, setMultiDays, perDayTimes, setPerDayTimes, perDayTasks, setPerDayTasks, scheduleDays, selectedWorkers } = useCreateJob()
   const today = dayjs().startOf("day")
   const firstPicked = scheduleDays[0]?.date
   const [month, setMonth] = useState<Dayjs>(() => (firstPicked ? dayjs(firstPicked) : today).startOf("month"))
@@ -164,7 +165,7 @@ function MultiDayPicker({ timeInputs }: { timeInputs: React.ReactNode }) {
       return next
     })
   const pick = (dates: string[]) => setMultiDays(Object.fromEntries(dates.map(d => [d, {}])))
-  const setDayTime = (date: string, key: "startTime" | "endTime", value: string) =>
+  const setDayField = (date: string, key: "startTime" | "endTime" | "task", value: string) =>
     setMultiDays(prev => ({ ...prev, [date]: { ...prev[date], [key]: value } }))
 
   const nextMonday = today.add(((8 - today.day()) % 7) || 7, "day")
@@ -281,6 +282,15 @@ function MultiDayPicker({ timeInputs }: { timeInputs: React.ReactNode }) {
           />
           Different times on some days
         </label>
+        <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer w-fit -mt-2">
+          <input
+            type="checkbox"
+            checked={perDayTasks}
+            onChange={e => setPerDayTasks(e.target.checked)}
+            className="size-4 accent-[var(--primary)]"
+          />
+          Different tasks on some days
+        </label>
 
         <div className="border border-[var(--border)] rounded-xl overflow-hidden min-w-0">
           <div className="flex items-center justify-between px-4 py-2.5 bg-muted/50 border-b border-[var(--border)]">
@@ -320,7 +330,7 @@ function MultiDayPicker({ timeInputs }: { timeInputs: React.ReactNode }) {
                           type="time"
                           aria-label={`Start time on ${fmtDay(day.date)}`}
                           value={day.startTime ?? ""}
-                          onChange={e => setDayTime(day.date, "startTime", e.target.value)}
+                          onChange={e => setDayField(day.date, "startTime", e.target.value)}
                           className={cn("h-9 w-[8rem] rounded-lg border bg-card px-2 text-sm tabular-nums", own.startTime ? "border-[var(--primary)]" : "border-[var(--border)]")}
                         />
                         <span className="text-xs text-muted-foreground">–</span>
@@ -328,10 +338,24 @@ function MultiDayPicker({ timeInputs }: { timeInputs: React.ReactNode }) {
                           type="time"
                           aria-label={`Finish time on ${fmtDay(day.date)}`}
                           value={day.endTime ?? ""}
-                          onChange={e => setDayTime(day.date, "endTime", e.target.value)}
+                          onChange={e => setDayField(day.date, "endTime", e.target.value)}
                           className={cn("h-9 w-[8rem] rounded-lg border bg-card px-2 text-sm tabular-nums", own.endTime ? "border-[var(--primary)]" : "border-[var(--border)]")}
                         />
                       </div>
+                    )}
+                    {perDayTasks && (
+                      <input
+                        type="text"
+                        maxLength={500}
+                        aria-label={`Task on ${fmtDay(day.date)}`}
+                        placeholder='Task for this day (optional), e.g. "Clean room 1"'
+                        value={own.task ?? ""}
+                        onChange={e => setDayField(day.date, "task", e.target.value)}
+                        className={cn(
+                          "mt-1.5 h-9 w-full rounded-lg border bg-card px-2.5 text-sm placeholder:text-muted-foreground/70",
+                          own.task?.trim() ? "border-[var(--primary)]" : "border-[var(--border)]"
+                        )}
+                      />
                     )}
                     {clash && (
                       <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-amber-900 dark:text-amber-200 bg-[var(--warning-bg)] border border-amber-300/70 rounded-lg px-2.5 py-1.5">
