@@ -9,7 +9,7 @@ import type { CreateJobForm, User } from "@/utils/types"
 export type ScheduleMode = "one" | "multi" | "repeat"
 
 /** A day in a "Several days" booking, with its effective times. */
-export type ScheduleDay = { date: string; startTime: string; endTime: string; hours: number }
+export type ScheduleDay = { date: string; startTime: string; endTime: string; hours: number; task?: string }
 
 export type SelectedWorker = {
   fullname: string
@@ -83,11 +83,14 @@ export interface CreateJobContextValue {
   // ── When ("Several days" booking) ──
   scheduleMode: ScheduleMode
   setScheduleMode: (mode: ScheduleMode) => void
-  /** date (YYYY-MM-DD) → per-day time overrides; keys are the picked days */
-  multiDays: Record<string, { startTime?: string; endTime?: string }>
-  setMultiDays: React.Dispatch<React.SetStateAction<Record<string, { startTime?: string; endTime?: string }>>>
+  /** date (YYYY-MM-DD) → per-day time overrides and task; keys are the picked days */
+  multiDays: Record<string, { startTime?: string; endTime?: string; task?: string }>
+  setMultiDays: React.Dispatch<React.SetStateAction<Record<string, { startTime?: string; endTime?: string; task?: string }>>>
   perDayTimes: boolean
   setPerDayTimes: (on: boolean) => void
+  /** "Different tasks on some days" — each picked day can have its own task */
+  perDayTasks: boolean
+  setPerDayTasks: (on: boolean) => void
   /** Picked days with their effective times, sorted — empty unless mode is "multi" */
   scheduleDays: ScheduleDay[]
   /** Why "Several days" can't be used here (quote / booking request), or null */

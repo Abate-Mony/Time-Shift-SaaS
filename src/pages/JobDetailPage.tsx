@@ -1192,6 +1192,16 @@ export function JobDetail() {
                             </div>
                         )}
 
+                        {/* This day's own task */}
+                        {job.task?.trim() && (
+                            <div className="mx-5 mt-2">
+                                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 dark:bg-blue-500/10 dark:border-blue-500/30">
+                                    <p className="text-xs font-bold text-blue-700 uppercase tracking-wide dark:text-blue-300">Today's task</p>
+                                    <p className="text-sm font-semibold text-foreground mt-1 whitespace-pre-line">{job.task}</p>
+                                </div>
+                            </div>
+                        )}
+
                         {/* Notes */}
                         {job.description && (
                             <div className="mx-5 mb-5 mt-2">

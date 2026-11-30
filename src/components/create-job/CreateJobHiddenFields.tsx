@@ -72,7 +72,7 @@ export function CreateJobHiddenFields() {
         <Input
           type="hidden"
           name="schedule"
-          value={JSON.stringify(scheduleDays.map(({ date, startTime, endTime }) => ({ date, startTime, endTime })))}
+          value={JSON.stringify(scheduleDays.map(({ date, startTime, endTime, task }) => ({ date, startTime, endTime, ...(task ? { task } : {}) })))}
         />
       )}
 

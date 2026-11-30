@@ -174,6 +174,12 @@ export function JobRow({
     </button>
   ) : null
 
+  // This day's own task ("Clean room 3"), when it has one.
+  const taskChip = job.task?.trim() ? (
+    <span title={`Task: ${job.task}`} className="inline-flex max-w-[16rem] items-center rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+      <span className="truncate"><Highlight text={job.task.trim()} term={search} /></span>
+    </span>
+  ) : null
   const badges = (
     <>
       {(job.priority === "high" || job.priority === "urgent") && (
@@ -276,6 +282,7 @@ export function JobRow({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <p className="font-semibold text-[14.5px] truncate"><Highlight text={job.title} term={search} /></p>
+                {taskChip}
                 {badges}
               </div>
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-0.5 min-w-0">{subline}</div>
@@ -310,6 +317,7 @@ export function JobRow({
                   {allDay ? "All day" : <>{job.startTime}–<span className={cn(brokenTime && "text-red-600")}>{job.endTime}</span> · {hoursLabel(job.minutes)}</>}
                 </p>
                 <p className="font-semibold text-[15px] leading-snug"><Highlight text={job.title} term={search} /></p>
+                {taskChip && <div className="mt-0.5">{taskChip}</div>}
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">{subline}</div>
               </div>
               {menu}
