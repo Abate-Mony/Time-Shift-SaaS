@@ -3,6 +3,7 @@ import type { Client } from '@/utils/types/client'
 import type { Site } from '@/utils/types/site'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
+import { ClientSearchSelect } from '../client/ClientCombobox'
 
 export interface SiteFormValues {
   name: string
@@ -176,17 +177,12 @@ export function SiteForm({
             {touched && !nameValid && <p className="text-xs text-red-500 mt-1">Site name is required.</p>}
           </Field>
           <Field label="Client *">
-            <select
+            <ClientSearchSelect
+              clients={clients}
               value={values.client}
-              onChange={set('client')}
+              onChange={client => setValues(v => ({ ...v, client }))}
               disabled={clientLocked}
-              className={`${inputClass} bg-card cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
-            >
-              <option value="">Select a client…</option>
-              {clients.map(c => (
-                <option key={c._id} value={c._id}>{c.name}</option>
-              ))}
-            </select>
+            />
             {touched && !clientValid && <p className="text-xs text-red-500 mt-1">Select a client.</p>}
           </Field>
         </div>

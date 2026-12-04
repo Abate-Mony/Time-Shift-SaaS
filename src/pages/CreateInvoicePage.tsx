@@ -14,6 +14,7 @@ import toast from 'react-hot-toast'
 import { useNavigate } from 'react-router'
 import { backLinkState } from '@/hooks/useBackLink'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ClientSearchSelect } from '@/components/client/ClientCombobox'
 
 export const loader = (queryClient: QueryClient) => async () => {
     await queryClient.ensureQueryData(clientsQuery())
@@ -301,16 +302,12 @@ export function CreateInvoicePage() {
                 {/* Client */}
                 <div className="bg-card rounded-xl border border-[var(--border)] p-6">
                     <h2 className="text-sm font-semibold text-foreground mb-4">Client</h2>
-                    <select
+                    <ClientSearchSelect
+                        clients={clients}
                         value={clientId}
-                        onChange={e => setClient(e.target.value)}
-                        className="w-full sm:w-1/3 h-10 px-3 border border-[var(--border)] rounded-lg text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15 focus:border-[var(--primary)]/40 transition-all"
-                    >
-                        <option value="">Select a client…</option>
-                        {clients.map(c => (
-                            <option key={c._id} value={c._id}>{c.name}</option>
-                        ))}
-                    </select>
+                        onChange={setClient}
+                        className="w-full sm:w-1/3 h-10 px-3 border border-[var(--border)] rounded-lg text-sm bg-card cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-between gap-2 text-left transition-all focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15 focus:border-[var(--primary)]/40"
+                    />
                 </div>
 
                 {/* Billing schedule */}

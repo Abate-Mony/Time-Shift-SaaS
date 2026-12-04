@@ -10,6 +10,14 @@ import type { Client } from '@/utils/types/client'
 import type { Site } from '@/utils/types/site'
 import { SiteForm, buildSitePayload, emptySiteFormValues, type SiteFormValues } from '@/components/site/SiteForm'
 
+// Landing here directly (not via /sites, whose own loader already warms this
+// same query) would otherwise leave useQuery's `data` undefined on first
+// render — ensureQueryData guarantees it's in cache before the page mounts.
+export const loader = async () => {
+  await queryClient.ensureQueryData(clientsQuery())
+  return null
+}
+
 export function CreateSitePage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()

@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, ChevronDown, X, Plus, AlertTriangle, RefreshCw } from 'lucide-react'
+import { Search, ChevronDown, X, Plus, AlertTriangle, RefreshCw, Check } from 'lucide-react'
 import customFetch from '@/utils/customFetch'
 import { findClientByExactName, isDuplicateClientError } from '@/utils/clients'
 import type { Client } from '@/utils/types/client'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 
 // A job's populated client (JobClientRef, from @/utils/types) is a subset
 // of the full Client doc — no paymentTermsDays, no formattedAddress. This
@@ -19,6 +20,82 @@ export type ComboboxClient = Pick<Client, '_id' | 'name'> & {
   defaultChargeRate?: number
   paymentTermsDays?: number
   formattedAddress?: string
+}
+
+// ─── Searchable select (already-loaded client list) ───────────────────────────
+// For pages that already have the full client list in cache (a loader did
+// ensureQueryData(clientsQuery()) up front) — a plain client-side filter,
+// no per-keystroke API call like the full ClientCombobox below needs.
+export function ClientSearchSelect({
+  clients,
+  value,
+  onChange,
+  disabled,
+  placeholder = 'Select a client…',
+  className,
+}: {
+  clients: Pick<Client, '_id' | 'name'>[]
+  value: string
+  onChange: (id: string) => void
+  disabled?: boolean
+  placeholder?: string
+  className?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const selected = clients.find(c => c._id === value)
+  const filtered = query.trim()
+    ? clients.filter(c => c.name.toLowerCase().includes(query.trim().toLowerCase()))
+    : clients
+
+  return (
+    <Popover open={open} onOpenChange={o => { setOpen(o); if (!o) setQuery('') }}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          className={
+            className ??
+            'w-full h-10 px-3 border border-[var(--border)] rounded-xl bg-card text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-between gap-2 text-left transition-all focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15 focus:border-[var(--primary)]/40'
+          }
+        >
+          <span className={`truncate ${selected ? 'text-foreground' : 'text-muted-foreground'}`}>
+            {selected ? selected.name : placeholder}
+          </span>
+          <ChevronDown size={14} className="text-muted-foreground shrink-0" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0 overflow-hidden">
+        <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--border)]">
+          <Search size={13} className="text-muted-foreground shrink-0" />
+          <input
+            autoFocus
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Search clients…"
+            className="flex-1 text-sm bg-transparent text-foreground placeholder:text-muted-foreground focus:outline-none"
+          />
+        </div>
+        <div className="max-h-64 overflow-y-auto py-1">
+          {filtered.length === 0 ? (
+            <p className="px-3 py-3 text-xs text-muted-foreground text-center">No clients match "{query}"</p>
+          ) : (
+            filtered.map(c => (
+              <button
+                key={c._id}
+                type="button"
+                onClick={() => { onChange(c._id); setOpen(false); setQuery('') }}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-left hover:bg-muted transition-colors"
+              >
+                <span className="truncate">{c.name}</span>
+                {c._id === value && <Check size={14} className="text-[var(--primary)] shrink-0" />}
+              </button>
+            ))
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 // ─── Quick Create mini-form ───────────────────────────────────────────────────

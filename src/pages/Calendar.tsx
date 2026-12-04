@@ -266,10 +266,10 @@ export function Calendar() {
 
   // Initialise the displayed date / view from the URL, falling back to today
   const startParam = searchQuery.get('start')
+  //check if view is on localstorage and if so use that as the default view, otherwise use the view from the URL or default to 'month'
+  const viewParam = localStorage.getItem('calendarView') || searchQuery.get('view')
   // remove: const [view, setView] = useState<ViewMode>(viewParam ?? 'month')
-  const view = (searchQuery.get('view') as ViewMode) ?? 'month'
-  const viewParam = searchQuery.get('view') as ViewMode | null
-  // const [view, setView] = useState<ViewMode>(viewParam ?? 'month')
+  const view = (viewParam as ViewMode) ?? 'month'
   const [currentDate, setCurrentDate] = useState(() => dayjs(startParam || undefined))
 
   const year = currentDate.year()
@@ -442,7 +442,9 @@ export function Calendar() {
                 value={key}
                 key={v}
                 onClick={() => {
-                  if (key !== 'month' && selectedDate) setCurrentDate(dayjs(selectedDate))
+                  //click on the view button should update the URL with the new view and also update the localStorage with the new view
+                  localStorage.setItem('calendarView', key);
+                  if (key !== 'month' && selectedDate) setCurrentDate(dayjs(selectedDate));
                 }}
                 className={`h-8  px-3.5 rounded-lg text-xs font-medium transition-colors ${key === view ? 'text-white' : 'text-muted-foreground hover:bg-muted'
                   }`}
@@ -478,21 +480,21 @@ export function Calendar() {
           {/* Date nav */}
           <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-4 border-b border-[var(--border)]">
             <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={goToday}
-              className="h-8 px-3 rounded-lg border border-[var(--border)] text-xs font-semibold text-foreground hover:bg-muted transition-colors"
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              aria-label={`Previous ${view}`}
-              onClick={prev}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors"
-            >
-              <ChevronLeft size={16} />
-            </button>
+              <button
+                type="button"
+                onClick={goToday}
+                className="h-8 px-3 rounded-lg border border-[var(--border)] text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                aria-label={`Previous ${view}`}
+                onClick={prev}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors"
+              >
+                <ChevronLeft size={16} />
+              </button>
             </div>
             <h2 className="text-sm font-semibold text-foreground">
               {headerTitle}
@@ -635,30 +637,30 @@ export function Calendar() {
 
       {/* Mobile drawer */}
       <Drawer open={open} onOpenChange={setOpen}>
-          <DrawerTrigger asChild className="hidden">
-            <Button variant="outline">Open</Button>
-          </DrawerTrigger>
-          <DrawerContent>
-            <DrawerHeader className="text-left">
+        <DrawerTrigger asChild className="hidden">
+          <Button variant="outline">Open</Button>
+        </DrawerTrigger>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
 
-              <DrawerDescription />
-            </DrawerHeader>
-            <div className="px-4">
-              <DisplayCalendar
-                selectedDate={selectedDate}
-                selectedJobs={selectedJobs}
-                issueRows={issueRows}
-                issues={issues}
-                selectedJobId={selectedJobId}
-                onOpenDay={view === 'day' ? undefined : openDay}
-              />
-            </div>
-            <DrawerFooter className="pt-2">
-              <DrawerClose asChild>
-                <Button variant="outline">Close</Button>
-              </DrawerClose>
-            </DrawerFooter>
-          </DrawerContent>
+            <DrawerDescription />
+          </DrawerHeader>
+          <div className="px-4">
+            <DisplayCalendar
+              selectedDate={selectedDate}
+              selectedJobs={selectedJobs}
+              issueRows={issueRows}
+              issues={issues}
+              selectedJobId={selectedJobId}
+              onOpenDay={view === 'day' ? undefined : openDay}
+            />
+          </div>
+          <DrawerFooter className="pt-2">
+            <DrawerClose asChild>
+              <Button variant="outline">Close</Button>
+            </DrawerClose>
+          </DrawerFooter>
+        </DrawerContent>
       </Drawer>
     </div>
   )
