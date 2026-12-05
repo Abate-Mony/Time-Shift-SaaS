@@ -156,6 +156,7 @@ export function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-6">
         <StatCard
           label="Today's Jobs"
+          link={`/jobs?start=${dayjs().format('YYYY-MM-DD')}&end=${dayjs().format('YYYY-MM-DD')}`}
           value={stats.stats.todaysJobs.count}
           sub={`${stats.stats.todaysJobs.inProgress} in progress`}
           icon={<Briefcase size={16} />}
@@ -164,12 +165,14 @@ export function Dashboard() {
         />
         <StatCard
           label="Workers Active"
+          link="/team#worker_active"
           value={stats.stats.workersActive.active}
           sub={`of ${stats.stats.workersActive.total} total`}
           icon={<Users size={16} />}
         />
         <StatCard
           label="Hours This Week"
+          link="/reports"//change this later to match the exact date filter for this week, currently it just shows all hours
           value={stats.stats.hoursThisWeek.total}
           sub={`of ${stats.stats.hoursThisWeek.target} target`}
           icon={<Clock size={16} />}
@@ -178,6 +181,7 @@ export function Dashboard() {
         />
         <StatCard
           label="Jobs Completed"
+          link={`/jobs?status=completed&start=${dayjs().startOf('month').format('YYYY-MM-DD')}&end=${dayjs().format('YYYY-MM-DD')}`}
           value={stats.stats.jobsCompleted.thisMonth}
           sub="this month"
           icon={<CheckCircle2 size={16} />}

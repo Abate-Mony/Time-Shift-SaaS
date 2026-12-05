@@ -438,6 +438,14 @@ export function Team() {
   const [appealTarget, setAppealTarget] = useState<Row | null>(null)
   const [respondingToAppeal, setRespondingToAppeal] = useState(false)
 
+  // Dashboard's "Workers Active" card links here with #worker_active — the
+  // element isn't in the DOM yet when the browser tries its native hash
+  // scroll (this page's data loads first), so scroll to it ourselves once mounted.
+  useEffect(() => {
+    if (window.location.hash !== '#worker_active') return
+    document.getElementById('worker_active')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [])
+
   const restrictionByUser = new Map(
     restrictions.map(r => [(r as unknown as { user: { _id: string } }).user._id, r])
   )
@@ -572,7 +580,11 @@ export function Team() {
           { label: 'Managers', value: stats.managers, icon: <ShieldCheck size={15} /> },
           { label: 'Pending invitations', value: stats.pending, icon: <Mail size={15} />, accent: true },
         ].map(s => (
-          <div key={s.label} className={`rounded-2xl border p-4 ${s.accent && s.value > 0 ? 'bg-amber-50 border-amber-200' : 'bg-card border-border'}`}>
+          <div
+            key={s.label}
+            id={s.label === 'Active workers' ? 'worker_active' : undefined}
+            className={`rounded-2xl border p-4 ${s.accent && s.value > 0 ? 'bg-amber-50 border-amber-200' : 'bg-card border-border'}`}
+          >
             <div className={`flex items-center gap-1.5 text-sm font-semibold mb-1 ${s.accent && s.value > 0 ? 'text-amber-700' : 'text-muted-foreground'}`}>
               {s.icon} {s.label}
             </div>

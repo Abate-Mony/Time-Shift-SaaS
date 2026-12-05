@@ -1,10 +1,20 @@
 import { cn } from '@/lib/utils';
 import { Star } from 'lucide-react'
 import { type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes } from 'react'
+import { useNavigate } from 'react-router';
 
 // ── Badge ──────────────────────────────────────────────────────────────────
 type BadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'primary'
-
+interface iStat_Card {
+  label: string;
+  value: string | number;
+  sub?: string;
+  icon?: ReactNode;
+  trend?: string;
+  trendUp?: boolean,
+  className?: string,
+  link?: string // this is an optional link that can be passed to the stat card, if present the card will be clickable and will navigate to the link on the dashboard app 
+}
 const badgeStyles: Record<BadgeVariant, string> = {
   success: 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30',
   warning: 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-400 dark:border-amber-500/30',
@@ -195,13 +205,23 @@ export function Card({ children, className = '', onClick }: { children: ReactNod
 }
 
 // ── Stat Card ──────────────────────────────────────────────────────────────
-export function StatCard({ label, value, sub, icon, trend, trendUp,className }: { label: string; value: string | number; sub?: string; icon?: ReactNode; trend?: string; trendUp?: boolean,className?:string }) {
+export function StatCard({ label, value, sub, icon, trend, trendUp, className, link }: iStat_Card) {
+  const navigate = useNavigate()
+  const goToLink = () => {
+    if (link) {
+      navigate(link)
+    }
+  }
   return (
-    <Card className={
-      cn("p-5",
-        className
-      )
-    }>
+    <Card
+      onClick={goToLink}
+      className={
+
+        cn("p-5",
+          className,
+          link ? "cursor-pointer hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-sm transition-all" : ""
+        )
+      }>
       <div className="flex items-start justify-between mb-3">
         <p className="text-sm font-medium text-muted-foreground">{label}</p>
         {icon && <div className="w-9 h-9 rounded-lg bg-muted border border-border flex items-center justify-center text-muted-foreground">{icon}</div>}
