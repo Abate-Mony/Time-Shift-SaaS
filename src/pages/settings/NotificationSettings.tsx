@@ -42,7 +42,7 @@ const SECTIONS: {
         title: 'Team Alerts',
         rows: [
             { event: 'worker_checked_in', label: 'Worker checked in', description: 'When a worker clocks in to a shift' },
-            { event: 'worker_late', label: 'Worker running late', description: 'When a worker clocks in late' },
+            { event: 'worker_late', label: 'Worker not clocked in', description: "When a worker hasn't clocked in 15 minutes after their shift started" },
             { event: 'worker_checked_out', label: 'Worker checked out', description: 'When a worker clocks out of a shift' },
             { event: 'geofence_warning', label: 'Geofence warning', description: 'When a worker checks in outside the job site' },
         ],

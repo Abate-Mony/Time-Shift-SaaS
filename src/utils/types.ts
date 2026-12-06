@@ -42,7 +42,18 @@ export type PlatformRole = "super_admin" | "support_admin" | "billing_admin";
 //   sms: boolean;
 // };
 
+/** The shift a worker is clocked into right now (from /users/users). */
+export type CurrentShift = {
+  assignmentId: string;
+  job?: { _id: string; title: string; location?: string; startTime?: string; endTime?: string } | null;
+  checkedInAt: string;
+  checkInDistanceMeters?: number | null;
+  checkInFlagged?: boolean;
+  onBreak?: boolean;
+};
+
 export type User = {
+  currentShift?: CurrentShift | null;
   _id: string;
   email: string;
   fullname: string;

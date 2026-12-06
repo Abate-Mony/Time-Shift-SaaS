@@ -165,7 +165,7 @@ export function Dashboard() {
         />
         <StatCard
           label="Workers Active"
-          link="/team#worker_active"
+          link="/workers?onShift=true"
           value={stats.stats.workersActive.active}
           sub={`of ${stats.stats.workersActive.total} total`}
           icon={<Users size={16} />}

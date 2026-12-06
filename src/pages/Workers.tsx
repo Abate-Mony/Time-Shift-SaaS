@@ -10,11 +10,12 @@ import { backLinkState } from '@/hooks/useBackLink'
 import { cn } from '@/lib/utils'
 import customFetch from '@/utils/customFetch'
 import { sleep } from '@/utils/sleep'
-import type { User } from '@/utils/types'
+import type { CurrentShift, User } from '@/utils/types'
+import dayjs from 'dayjs'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
-import { Briefcase, ChevronRight, Clock, Mail, Phone, X } from 'lucide-react'
+import { Briefcase, ChevronRight, Clock, Coffee, Mail, MapPin, Phone, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLoaderData, useNavigation, type LoaderFunctionArgs, type Params } from 'react-router'
+import { Link, useLoaderData, useNavigation, useSearchParams, type LoaderFunctionArgs, type Params } from 'react-router'
 import { Avatar, Card, StatusBadge } from '../components/ui'
 import { jobs } from '../data/mockData'
 
@@ -75,7 +76,8 @@ const workersQuery = (params: Params) => {
           status: status ?? 'all',
           sort: sort ?? 'asc',
           page: page ?? 1,
-          date: date ?? ''
+          date: date ?? '',
+          onShift: params.onShift === 'true'
         }
       ],
       queryFn: async () => {
@@ -101,6 +103,33 @@ export const loader = (queryClient: QueryClient) => async ({ request }: LoaderFu
   })
 
 }
+// "On shift · Linhay Cottage · since 10:58 · 22 m from site"
+const OnShiftLine = ({ shift }: { shift: CurrentShift }) => (
+  <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
+      <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-emerald-500" /></span>
+      {shift.onBreak ? 'On a break' : 'On shift'}
+    </span>
+    {shift.job?._id && (
+      <Link
+        to={`/jobs/${shift.job._id}`}
+        state={backLinkState('Workers')}
+        onClick={e => e.stopPropagation()}
+        className="font-medium text-foreground hover:text-blue-700 truncate max-w-[16rem]"
+      >
+        {shift.job.title}
+      </Link>
+    )}
+    <span className="text-muted-foreground">since {dayjs(shift.checkedInAt).format('HH:mm')}</span>
+    {shift.onBreak && <Coffee size={11} className="text-amber-600" />}
+    {shift.checkInFlagged ? (
+      <span className="inline-flex items-center gap-1 text-amber-700"><TriangleAlert size={11} /> clocked in out of range{shift.checkInDistanceMeters != null ? ` (${Math.round(shift.checkInDistanceMeters)} m)` : ''}</span>
+    ) : shift.checkInDistanceMeters != null && (
+      <span className="inline-flex items-center gap-1 text-muted-foreground"><MapPin size={11} /> {Math.round(shift.checkInDistanceMeters)} m from site</span>
+    )}
+  </div>
+)
+
 const SelectedWorkerCard = ({ selectedWorker, setSelected, users, scope, workerJobs }: {
   selectedWorker: iUser,
   setSelected: any
@@ -215,6 +244,16 @@ export function Workers() {
 
 
 
+  const [searchParams, setSearchParams] = useSearchParams()
+  const onShift = searchParams.get('onShift') === 'true'
+  const setOnShift = (on: boolean) => {
+    const next = new URLSearchParams(searchParams)
+    if (on) next.set('onShift', 'true'); else next.delete('onShift')
+    next.delete('page')
+    setSelected(null)
+    setSearchParams(next)
+  }
+
   const { users, nHits } = useQuery(workersQuery(searchValues)).data as {
     users: iUser[], nHits: number
   }
@@ -259,9 +298,35 @@ export function Workers() {
       <div className="flex items-start justify-between mb-6">
         <div>
           <h1 className="text-xl font-semibold text-foreground tracking-tight">Workers</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">{nHits} workers across all locations</p>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            {onShift
+              ? `${nHits} ${nHits === 1 ? 'worker' : 'workers'} clocked in right now`
+              : `${nHits} workers across all locations`}
+          </p>
         </div>
-     
+      </div>
+
+      {/* All workers / Clocked in now — the dashboard's Workers Active card links to the second */}
+      <div className="flex gap-1 bg-muted rounded-xl p-1 mb-4 w-fit" role="tablist">
+        {([['all', 'All workers'], ['onShift', 'Clocked in now']] as const).map(([value, label]) => {
+          const active = (value === 'onShift') === onShift
+          return (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setOnShift(value === 'onShift')}
+              className={cn(
+                'inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors',
+                active ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {value === 'onShift' && <span className="size-2 rounded-full bg-emerald-500" />}
+              {label}
+            </button>
+          )
+        })}
       </div>
 
       <div className="flex gap-5">
@@ -275,6 +340,14 @@ export function Workers() {
 
               isSearching && "opacity-60"
             )}>
+              {users.length === 0 && (
+                <Card className="p-10 text-center">
+                  <p className="text-sm font-semibold text-foreground">{onShift ? 'Nobody is clocked in right now' : 'No workers found'}</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {onShift ? 'Workers show up here as soon as they clock in to a shift.' : 'Try a different search.'}
+                  </p>
+                </Card>
+              )}
               {users.map((worker, i) => (
                 <Card
                   key={worker._id}
@@ -306,6 +379,7 @@ export function Workers() {
                           <Star size={11} fill="currentColor" />{worker?.lastLogin}
                         </span> */}
                       </div>
+                      {worker.currentShift && <OnShiftLine shift={worker.currentShift} />}
                     </div>
                     <div className="flex items-center gap-2">
                       <button className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-muted-foreground transition-colors">
