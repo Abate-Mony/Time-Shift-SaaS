@@ -11,13 +11,12 @@ import { formatCurrency } from '@/utils/format'
 import { buildMapUrl, MAP_SERVICES, type MapService } from '@/utils/mapLinks'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import { LayoutTemplate,
+import { LayoutTemplate, Phone,
     AlertCircle,
     Ban, Banknote, Bot,
     Briefcase,
     Building2,
     Calendar,
-    Camera,
     Check,
     CheckCircle2,
     ChevronLeft,
@@ -583,15 +582,6 @@ export function JobDetail() {
         },
     })
 
-    const statusColor: Record<string, string> = {
-        'in-progress': 'from-blue-600 to-blue-700',
-        'assigned': 'from-[var(--primary)] to-[#2D5A8E]',
-        'completed': 'from-emerald-600 to-emerald-700',
-        'pending': 'from-amber-500 to-amber-600',
-        'draft': 'from-slate-500 to-slate-600',
-    }
-    const gradient = statusColor[job?.status ?? "accepted"] ?? 'from-[var(--primary)] to-[#2D5A8E]'
-
     // Total minutes across all workers — trusts hoursWorked for a checked-out
     // shift, computes live (minus breaks) for one still in progress.
     const totalMinutes = assignedWorkers.reduce((sum, w) => sum + getWorkerMinutes(w), 0)
@@ -614,10 +604,92 @@ export function JobDetail() {
     const back = useBackLink({ to: "/jobs", label: "Jobs" })
     const [deleteJobModalOpen, setDeleteJobModalOpen] = useState<boolean>(false);
     const [cancelJobModalOpen, setCancelJobModalOpen] = useState<boolean>(false);
+    // ── Redesign: layout helpers ─────────────────────────────────────────
+    // On phones the page splits into three tabs (Details / Time & pay /
+    // Activity) instead of one very long scroll; from lg up every section
+    // shows in the two-column layout, so the tab only hides things below lg.
+    const [mobileTab, setMobileTab] = useState<"details" | "pay" | "activity">("details")
+    const tabSection = (tab: typeof mobileTab) => cn("flex flex-col gap-5", mobileTab !== tab && "hidden lg:flex")
+    const [moreOpen, setMoreOpen] = useState(false)
+    const [moreSheetOpen, setMoreSheetOpen] = useState(false)
+
+    // The one thing to do next — header button on desktop, sticky bar on phones.
+    const primaryAction: { label: string; icon: LucideIcon; onClick: () => void } | null =
+        job?.status === "completed"
+            ? invoiceLinks.length > 0
+                ? { label: invoiceLinks.length > 1 ? "View invoices" : "View invoice", icon: Receipt, onClick: () => onNavigate(`/invoices/${invoiceLinks[0].invoiceId}`, backLinkState(job.title)) }
+                : { label: "Generate invoice", icon: Receipt, onClick: () => onNavigate(`/invoices/new?jobId=${id}`) }
+            : job?.status === "in-progress"
+                ? { label: "Approve & complete", icon: CheckCircle2, onClick: () => setShowApproveModal(true) }
+                : (job?.status === "assigned" || job?.status === "accepted" || job?.status === "draft")
+                    ? { label: "Assign workers", icon: Users, onClick: () => onNavigate(`/jobs/${id}/edit?edit=assigned-workers#assigned-worker`, backLinkState(job.title)) }
+                    : null
+
+    // Rarer actions — the "⋯" popover on desktop, a bottom sheet on phones.
+    // Cancel/Delete open the same dialogs as the Actions card, and only where
+    // that card offers them (not on a completed job).
+    const moreItems: { label: string; icon: LucideIcon; onClick: () => void; danger?: boolean; disabled?: boolean }[] = [
+        { label: duplicateJobMutation.isPending ? "Duplicating…" : "Duplicate", icon: Copy, onClick: () => duplicateJobMutation.mutate(id!), disabled: duplicateJobMutation.isPending },
+        { label: "Save as template", icon: LayoutTemplate, onClick: () => setSaveTemplateOpen(true) },
+        ...(job?.status !== "completed" && job?.status !== "cancelled"
+            ? [{ label: "Cancel job", icon: SquareX, onClick: () => setCancelJobModalOpen(true), danger: true }]
+            : []),
+        ...(job?.status !== "completed"
+            ? [{ label: "Delete job", icon: Trash2, onClick: () => setDeleteJobModalOpen(true), danger: true }]
+            : []),
+    ]
+    const runMoreItem = (fn: () => void) => { setMoreOpen(false); setMoreSheetOpen(false); fn() }
+
+    const clientPhone = job?.client?.phone?.trim() || ""
+    const requiredWorkers = job?.requiredWorkers ?? assignedWorkers.length
+    const siteAddress = job?.address || job?.location || ""
+
+    // Hours & money at a glance (Time & pay).
+    const approvedTotal = assignedWorkers.some(w => w.approvedMinutes != null)
+        ? assignedWorkers.reduce((s, w) => s + (w.approvedMinutes ?? 0), 0)
+        : null
+    const overtimeTotal = assignedWorkers.reduce((s, w) => s + (w.overtimeMinutes ?? 0), 0)
+    const estimatedCharge = job?.chargeType === "fixed"
+        ? (job?.chargeAmount ?? null)
+        : job?.chargeRate ? (totalMinutes / 60) * job.chargeRate : null
+    const estimatedMargin = estimatedCharge != null && estimatedCost > 0 ? estimatedCharge - estimatedCost : null
+
+    const geofenceLabel = job?.geofenceMode === "enforce" ? "Must be on site"
+        : job?.geofenceMode === "warn" ? "Record & flag"
+            : job?.geofenceMode === "off" ? "Off"
+                : "Company default"
+
+    // Progress — what's happened and what's next, from the activity log
+    // (for times) plus the job/assignment state (for anything not logged).
+    const activityList: ActivityLogEntry[] = data?.activity ?? []
+    const firstOf = (type: ActivityType, last = false) => {
+        const hits = activityList.filter(a => a.type === type).map(a => a.createdAt).sort()
+        return last ? hits[hits.length - 1] : hits[0]
+    }
+    const toIso = (d: Date | string | undefined | null) => (d ? dayjs(d).toISOString() : "")
+    const clockIns = assignedWorkers.map(w => toIso(w.checkedInAt)).filter(Boolean).sort()
+    const clockOuts = assignedWorkers.map(w => toIso(w.checkedOutAt)).filter(Boolean).sort()
+    const allClockedOut = clockIns.length > 0 && assignedWorkers.filter(w => w.checkedInAt).every(w => w.checkedOutAt)
+    const progressSteps: { label: string; done: boolean; at?: string; action?: React.ReactNode }[] = [
+        { label: "Job created", done: true, at: firstOf("job_created") },
+        { label: "Workers assigned", done: assignedWorkers.length > 0, at: firstOf("workers_assigned") },
+        { label: "Accepted", done: assignedWorkers.some(w => ["accepted", "in-progress", "completed"].includes(w.status ?? "")), at: firstOf("assignment_accepted") },
+        { label: "Clocked in", done: clockIns.length > 0, at: clockIns[0] },
+        { label: "Clocked out", done: allClockedOut, at: clockOuts[clockOuts.length - 1] },
+        { label: "Job approved", done: job?.status === "completed", at: firstOf("job_completed", true) },
+        {
+            label: "Client invoiced",
+            done: invoiceLinks.length > 0,
+            action: job?.status === "completed" && invoiceLinks.length === 0
+                ? <button type="button" onClick={() => onNavigate(`/invoices/new?jobId=${id}`)} className="text-xs font-semibold text-blue-600 hover:text-blue-800">Generate ›</button>
+                : undefined,
+        },
+    ]
+    const nextStepIndex = progressSteps.findIndex(s => !s.done)
     return (
-        <div className="p-6 animate-fade-in">
+        <div className="p-4 sm:p-6 pb-28 lg:pb-6 animate-fade-in">
             {/* Breadcrumb */}
-            <div className="flex items-center gap-2 mb-5">
+            <div className="flex items-center gap-2 mb-4">
                 <button
                     onClick={() => onNavigate(back.to)}
                     className="flex  cursor-pointer items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors group"
@@ -626,140 +698,215 @@ export function JobDetail() {
                     Back to {back.label}
                 </button>
                 <span className="text-slate-300">/</span>
-                <span className="text-sm lg:text-lg text-foreground font-medium truncate max-w-xs">{job.title}</span>
+                <span className="text-sm text-foreground font-medium truncate max-w-xs">{job.title}</span>
             </div>
 
-            {/* ── Hero card ────────────────────────────────────────────────────── */}
-            <div className={`bg-gradient-to-br ${gradient} rounded-2xl p-6 mb-5 relative overflow-hidden hidden`}>
-                {/* Texture */}
-                <div
-                    className="absolute inset-0 opacity-[0.05]"
-                    style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, white 1.5px, transparent 0)', backgroundSize: '22px 22px' }}
-                />
-                <div className="absolute -right-20 -top-20 w-80 h-80 rounded-full border border-white/10" />
-                <div className="absolute -right-10 -top-10 w-52 h-52 rounded-full border border-white/10" />
-
-                <div className="relative">
-                    <div className="flex items-start justify-between gap-4 mb-5">
-                        <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-2">
-                                <Popover open={statusEditOpen} onOpenChange={setStatusEditOpen}>
-                                    <PopoverTrigger asChild>
-                                        <button className="cursor-pointer hover:opacity-80 transition-opacity">
-                                            <StatusBadge status={job?.status ?? "accepted"} />
+            {/* ── Header: title, status, actions and the key facts ─────────── */}
+            <Card className="p-5 sm:p-6 mb-4 lg:mb-5">
+                <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+                    <div className="min-w-0">
+                        <h1 className="text-xl sm:text-2xl font-bold text-foreground leading-tight tracking-tight">{job.title}</h1>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                            <Popover open={statusEditOpen} onOpenChange={setStatusEditOpen}>
+                                <PopoverTrigger asChild>
+                                    <button className="cursor-pointer hover:opacity-80 transition-opacity" title="Change status">
+                                        <StatusBadge status={job?.status ?? "accepted"} />
+                                    </button>
+                                </PopoverTrigger>
+                                <PopoverContent align="start" className="w-56 flex flex-col gap-1">
+                                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide px-1 pb-1">Job status</p>
+                                    {JOB_STATUSES.map(opt => (
+                                        <button
+                                            key={opt.value}
+                                            type="button"
+                                            disabled={updateStatusMutation.isPending}
+                                            onClick={() => updateStatusMutation.mutate(opt.value)}
+                                            className={cn(
+                                                "flex items-center justify-between px-3 py-2 rounded-lg text-sm text-left transition-colors disabled:opacity-60 disabled:cursor-not-allowed",
+                                                job?.status === opt.value
+                                                    ? "bg-[var(--primary)]/[0.06] text-[var(--primary)] font-semibold"
+                                                    : "text-muted-foreground hover:bg-muted"
+                                            )}
+                                        >
+                                            {opt.label}
+                                            {job?.status === opt.value && <Check size={13} />}
                                         </button>
-                                    </PopoverTrigger>
-                                    <PopoverContent align="start" className="w-56 flex flex-col gap-1">
-                                        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide px-1 pb-1">Job status</p>
-                                        {JOB_STATUSES.map(opt => (
-                                            <button
-                                                key={opt.value}
-                                                type="button"
-                                                disabled={updateStatusMutation.isPending}
-                                                onClick={() => updateStatusMutation.mutate(opt.value)}
-                                                className={cn(
-                                                    "flex items-center justify-between px-3 py-2 rounded-lg text-sm text-left transition-colors disabled:opacity-60 disabled:cursor-not-allowed",
-                                                    job?.status === opt.value
-                                                        ? "bg-[var(--primary)]/[0.06] text-[var(--primary)] font-semibold"
-                                                        : "text-muted-foreground hover:bg-muted"
-                                                )}
-                                            >
-                                                {opt.label}
-                                                {job?.status === opt.value && <Check size={13} />}
-                                            </button>
-                                        ))}
-                                    </PopoverContent>
-                                </Popover>
-                                <PriorityBadge priority={job.priority} />
-                            </div>
-                            <h1 className="text-xl font-bold text-white leading-snug mb-1">{job.title}</h1>
-                            {job.client?._id ? (
-                                <Link
-                                    to={`/clients/${job.client._id}`}
-                                    state={backLinkState(job.title)}
-                                    className="text-sm text-white/70 hover:text-white underline-offset-2 hover:underline"
-                                >
-                                    {job.client.name}
-                                </Link>
-                            ) : (
-                                <p className="text-sm text-white/60">{job.client?.name}</p>
+                                    ))}
+                                </PopoverContent>
+                            </Popover>
+                            <PriorityBadge priority={job.priority} />
+                            {job.status === "completed" && (
+                                invoiceLinks.length > 0
+                                    ? <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"><Receipt size={11} /> Invoiced</span>
+                                    : <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"><Receipt size={11} /> Not invoiced</span>
+                            )}
+                            {pendingOvertimeWorkers.length + pendingMissedShiftWorkers.length > 0 && (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                                    <Flag size={11} /> {pendingOvertimeWorkers.length + pendingMissedShiftWorkers.length} to review
+                                </span>
+                            )}
+                            {isJobLocked(job) && (
+                                <span title="This job has already happened — its date, time, rates, assigned workers and checklist are locked" className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+                                    <Lock size={11} /> Locked
+                                </span>
                             )}
                         </div>
-
-                        {/* Hero actions */}
-                        <div className="flex items-center gap-2 shrink-0">
-
-                            <button
-                                onClick={() => onNavigate(`/jobs/${id}/edit`, backLinkState(job.title))}
-                                title={isJobLocked(job) ? "This job has already happened — its date, time, rates, assigned workers and checklist are locked, but everything else (title, notes, etc.) can still be edited" : undefined}
-                                className="h-9 px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors backdrop-blur-sm"
-                            >
-                                <Edit size={13} /> Edit
-                            </button>
-                            <button
-                                onClick={() => duplicateJobMutation.mutate(id!)}
-                                disabled={duplicateJobMutation.isPending}
-                                className="h-9 px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors backdrop-blur-sm disabled:opacity-60 disabled:cursor-not-allowed"
-                            >
-                                <Copy size={13} /> {duplicateJobMutation.isPending ? "Duplicating..." : "Duplicate"}
-                            </button>
-                            <button className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors">
-                                <MoreHorizontal size={15} />
-                            </button>
-                        </div>
                     </div>
 
-                    {/* Key metrics bar */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        {[
-                            { icon: Calendar, label: 'Date', value: formatDate(job.date, "ddd, D MMM") },
-                            { icon: Clock, label: 'Shift', value: `${job.startTime} – ${job.endTime}` },
-                            { icon: Timer, label: 'Duration', value: `${formatDuration(job.minutes)} per worker` },
-                            { icon: Users, label: 'Workers', value: assignedWorkers.length > 0 ? `${assignedWorkers.length} assigned` : 'Unassigned' },
-                        ].map(m => (
-                            <div key={m.label} className="bg-white/10 rounded-xl px-3.5 py-3 backdrop-blur-sm">
-                                <div className="flex items-center gap-1.5 mb-1">
-                                    <m.icon size={11} className="text-white/50" />
-                                    <p className="text-[10px] font-semibold text-white/50 uppercase tracking-wide">{m.label}</p>
-                                </div>
-                                <p className="text-sm font-bold text-white">{m.value}</p>
-                            </div>
-                        ))}
+                    {/* Desktop actions (phones get the sticky bar + sheet below) */}
+                    <div className="hidden lg:flex items-center gap-2 shrink-0">
+                        <Button
+                            variant="outline"
+                            onClick={() => onNavigate(`/jobs/${id}/edit`, backLinkState(job.title))}
+                            title={isJobLocked(job) ? "This job has already happened — its date, time, rates, assigned workers and checklist are locked, but everything else (title, notes, etc.) can still be edited" : undefined}
+                        >
+                            <Edit size={14} /> Edit
+                        </Button>
+                        <Button variant="outline" onClick={() => duplicateJobMutation.mutate(id!)} disabled={duplicateJobMutation.isPending}>
+                            <Copy size={14} /> {duplicateJobMutation.isPending ? "Duplicating…" : "Duplicate"}
+                        </Button>
+                        {primaryAction && (
+                            <Button onClick={primaryAction.onClick}>
+                                <primaryAction.icon size={14} /> {primaryAction.label}
+                            </Button>
+                        )}
+                        <Popover open={moreOpen} onOpenChange={setMoreOpen}>
+                            <PopoverTrigger asChild>
+                                <Button variant="outline" size="icon" aria-label="More actions"><MoreHorizontal size={16} /></Button>
+                            </PopoverTrigger>
+                            <PopoverContent align="end" className="w-52 p-1.5 flex flex-col">
+                                {moreItems.map(item => (
+                                    <button
+                                        key={item.label}
+                                        type="button"
+                                        disabled={item.disabled}
+                                        onClick={() => runMoreItem(item.onClick)}
+                                        className={cn(
+                                            "flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-left transition-colors disabled:opacity-60",
+                                            item.danger ? "text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10" : "text-foreground hover:bg-muted"
+                                        )}
+                                    >
+                                        <item.icon size={14} /> {item.label}
+                                    </button>
+                                ))}
+                            </PopoverContent>
+                        </Popover>
                     </div>
-
-                    {/* Shift progress — how far through the scheduled window this job
-                        is right now, while anyone's actually clocked in. Based on the
-                        job's own schedule, not any one worker's clock-in time, since a
-                        job can have several workers on slightly different clocks. */}
-                    {anyWorkerInProgress && (() => {
-                        const { percent, isOverTime } = getShiftProgress(job.date, job.startTime, job.endTime)
-                        return (
-                            <div className="mt-3">
-                                <div className="flex items-center justify-between mb-1.5">
-                                    <p className="text-[10px] font-semibold text-white/50 uppercase tracking-wide">
-                                        Shift progress
-                                    </p>
-                                    <p className={`text-[10px] font-bold ${isOverTime ? 'text-rose-300' : 'text-white/70'}`}>
-                                        {isOverTime ? 'Over scheduled time' : `${Math.round(percent)}%`}
-                                    </p>
-                                </div>
-                                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                                    <div
-                                        className={`h-full rounded-full transition-all duration-500 ${isOverTime ? 'bg-rose-400' : 'bg-blue-400'}`}
-                                        style={{ width: `${percent}%` }}
-                                    />
-                                </div>
-                            </div>
-                        )
-                    })()}
                 </div>
+
+                {/* Key facts — replaces the old seven-row list */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 mt-5 border-t border-[var(--border)]">
+                    <div className="pt-4 pr-3 lg:pr-5">
+                        <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1"><Calendar size={11} /> When</p>
+                        <p className="text-sm sm:text-[15px] font-semibold text-foreground mt-1">{formatDate(job.date, "ddd, D MMM YYYY")}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{job.startTime} – {job.endTime} · {formatDuration(job.minutes)} per worker</p>
+                    </div>
+                    <div className="pt-4 pl-3 lg:px-5 border-l border-[var(--border)] min-w-0">
+                        <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1"><MapPin size={11} /> Where</p>
+                        <p className="text-sm sm:text-[15px] font-semibold text-foreground mt-1 truncate">{job.location || "No location"}</p>
+                        {siteAddress && siteAddress !== job.location && <p className="text-xs text-muted-foreground mt-0.5 truncate">{siteAddress}</p>}
+                        {directionsHref && (
+                            <a href={directionsHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800 mt-0.5">
+                                <Navigation size={11} /> Directions
+                            </a>
+                        )}
+                    </div>
+                    <div className="pt-4 pr-3 lg:px-5 lg:border-l border-[var(--border)] min-w-0">
+                        <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1"><Briefcase size={11} /> Client</p>
+                        {job.client?._id ? (
+                            <>
+                                <Link to={`/clients/${job.client._id}`} state={backLinkState(job.title)} className="block text-sm sm:text-[15px] font-semibold text-foreground hover:text-blue-700 mt-1 truncate">
+                                    {job.client.name}
+                                </Link>
+                                <Link to={`/clients/${job.client._id}`} state={backLinkState(job.title)} aria-label={`View client ${job.client.name}`} className="inline-flex items-center gap-0.5 text-xs font-semibold text-blue-600 hover:text-blue-800 mt-0.5">
+                                    View client <ChevronRight size={12} />
+                                </Link>
+                            </>
+                        ) : (
+                            <p className="text-sm sm:text-[15px] font-semibold text-foreground mt-1">{job.client?.name ?? "No client"}</p>
+                        )}
+                        {job.sourceQuote && (
+                            <Link
+                                to={`/quotes/${typeof job.sourceQuote === 'object' ? job.sourceQuote._id : job.sourceQuote}`}
+                                className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-blue-700 mt-1"
+                            >
+                                <FileText size={11} /> From {typeof job.sourceQuote === 'object' ? job.sourceQuote.quoteNumber : 'accepted quote'} › View quote
+                            </Link>
+                        )}
+                    </div>
+                    <div className="pt-4 pl-3 lg:px-5 border-l border-[var(--border)] min-w-0">
+                        <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1"><Users size={11} /> Staffing</p>
+                        <p className="text-sm sm:text-[15px] font-semibold text-foreground mt-1">
+                            {assignedWorkers.length > 0 ? `${assignedWorkers.length} / ${requiredWorkers} filled` : "Unassigned"}
+                        </p>
+                        {assignedWorkers.length > 0 && (
+                            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                                {assignedWorkers.slice(0, 2).map(w => w.fullname).join(", ")}{assignedWorkers.length > 2 ? ` +${assignedWorkers.length - 2}` : ""}
+                            </p>
+                        )}
+                    </div>
+                </div>
+
+                {/* Shift progress — how far through the scheduled window this job
+                    is right now, while anyone's actually clocked in. Based on the
+                    job's own schedule, not any one worker's clock-in time. */}
+                {anyWorkerInProgress && (() => {
+                    const { percent, isOverTime } = getShiftProgress(job.date, job.startTime, job.endTime)
+                    return (
+                        <div className="mt-4">
+                            <div className="flex items-center justify-between mb-1.5">
+                                <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">Shift progress</p>
+                                <p className={`text-[10px] font-bold ${isOverTime ? 'text-rose-600' : 'text-blue-600'}`}>
+                                    {isOverTime ? 'Over scheduled time' : `${Math.round(percent)}%`}
+                                </p>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                                <div className={`h-full rounded-full transition-all duration-500 ${isOverTime ? 'bg-rose-500' : 'bg-blue-500'}`} style={{ width: `${percent}%` }} />
+                            </div>
+                        </div>
+                    )
+                })()}
+            </Card>
+
+            {/* Phones: one-tap actions for when you're out and about */}
+            <div className="grid grid-cols-3 gap-2 mb-3 lg:hidden">
+                {[
+                    { label: "Directions", icon: Navigation, href: directionsHref || undefined, external: true },
+                    { label: "Call client", icon: Phone, href: clientPhone ? `tel:${clientPhone}` : undefined },
+                    { label: "View client", icon: Briefcase, to: job.client?._id ? `/clients/${job.client._id}` : undefined },
+                ].map(a => {
+                    const cls = "flex flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-card py-3 text-xs font-semibold text-foreground"
+                    const inner = <><a.icon size={17} className="text-[var(--primary)]" />{a.label}</>
+                    if (a.to) return <Link key={a.label} to={a.to} state={backLinkState(job.title)} className={cls}>{inner}</Link>
+                    if (a.href) return <a key={a.label} href={a.href} target={a.external ? "_blank" : undefined} rel="noreferrer" className={cls}>{inner}</a>
+                    return <span key={a.label} className={cn(cls, "opacity-40")}>{inner}</span>
+                })}
             </div>
 
+            {/* Phones: Details / Time & pay / Activity */}
+            <div className="flex gap-1 bg-muted rounded-xl p-1 mb-4 lg:hidden" role="tablist">
+                {([["details", "Details"], ["pay", "Time & pay"], ["activity", "Activity"]] as const).map(([value, label]) => (
+                    <button
+                        key={value}
+                        type="button"
+                        role="tab"
+                        aria-selected={mobileTab === value}
+                        onClick={() => setMobileTab(value)}
+                        className={cn(
+                            "flex-1 py-2 rounded-lg text-sm font-semibold transition-colors",
+                            mobileTab === value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+                        )}
+                    >
+                        {label}
+                    </button>
+                ))}
+            </div>
             {/* ── Main content grid ────────────────────────────────────────────── */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
 
                 {/* Left — 2 cols */}
                 <div className="lg:col-span-2 flex flex-col gap-5">
+                    <div className={tabSection("details")}>
 
                     {/* Timesheet review — surfaced here unconditionally (not gated behind
                         the "Approve & Complete" sheet below) because most jobs now
@@ -1090,185 +1237,91 @@ export function JobDetail() {
                         </Card>
                     )}
 
-                    {/* Job info */}
+                    {/* Instructions — the day's task, manager notes and the
+                        attachment for workers, together in one place. */}
                     <Card>
-                        <div className="px-5 pt-5 pb-4 border-b border-[var(--border)]">
-                            <h3 className="text-sm font-semibold text-foreground">Job Details</h3>
+                        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
+                            <h3 className="text-sm font-semibold text-foreground">Instructions</h3>
+                            <Link to={`/jobs/${id}/edit`} state={backLinkState(job.title)} className="text-xs font-semibold text-blue-600 hover:text-blue-800">Edit</Link>
                         </div>
-                        <div className="divide-y divide-border">
-                            {[
-                                {
-                                    icon: MapPin,
-                                    label: 'Location',
-                                    value: job.location,
-                                    action: directionsHref ? (
-                                        <a
-                                            href={directionsHref}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors"
-                                        >
-                                            <Navigation size={11} /> Directions
-                                        </a>
-                                    ) : undefined,
-                                },
-                                { icon: Calendar, label: 'Date', value: formatDate(job.date, "dddd, D MMMM YYYY") },
-                                { icon: Clock, label: 'Start Time', value: job.startTime },
-                                { icon: Clock, label: 'Finish Time', value: job.endTime },
-                                { icon: Timer, label: 'Shift Duration', value: `${formatDuration(job.minutes)} per worker` },
-                                job.client?._id ? {
-                                    icon: Briefcase,
-                                    label: 'Client / Company',
-                                    // Name + trailing action both link to the client, matching the
-                                    // "Directions" / "View quote" pattern on the other rows
-                                    value: (
-                                        <Link
-                                            to={`/clients/${job.client._id}`}
-                                            state={backLinkState(job.title)}
-                                            className="text-sm font-medium text-foreground hover:text-blue-700 hover:underline underline-offset-2"
-                                        >
-                                            {job.client.name}
-                                        </Link>
-                                    ),
-                                    action: (
-                                        <Link
-                                            to={`/clients/${job.client._id}`}
-                                            state={backLinkState(job.title)}
-                                            aria-label={`View client ${job.client.name}`}
-                                            className="flex items-center gap-0.5 text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors"
-                                        >
-                                            View client <ChevronRight size={12} />
-                                        </Link>
-                                    ),
-                                } : { icon: Briefcase, label: 'Client / Company', value: job.client?.name ?? 'No client' },
-                                { icon: Flag, label: 'Priority', value: <PriorityBadge priority={job.priority} /> },
-                                ...(job.sourceQuote ? [{
-                                    icon: FileText,
-                                    label: 'Source Quote',
-                                    value: typeof job.sourceQuote === 'object' ? job.sourceQuote.quoteNumber : 'Accepted quote',
-                                    action: (
-                                        <Link
-                                            to={`/quotes/${typeof job.sourceQuote === 'object' ? job.sourceQuote._id : job.sourceQuote}`}
-                                            className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors"
-                                        >
-                                            View quote
-                                        </Link>
-                                    ),
-                                }] : []),
-                            ].map((row, i) => (
-                                <div key={i} className="flex items-center gap-4 px-5 py-3.5">
-                                    <div className="w-8 h-8 rounded-xl bg-muted border border-border flex items-center justify-center shrink-0">
-                                        <row.icon size={14} className="text-muted-foreground" />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide">{row.label}</p>
-                                        {typeof row.value === 'string'
-                                            ? <p className="text-sm text-foreground font-medium mt-0.5">{row.value}</p>
-                                            : <div className="mt-0.5">{row.value}</div>
-                                        }
-                                    </div>
-                                    {row.action && <div className="shrink-0">{row.action}</div>}
-                                </div>
-                            ))}
+                        <div className="sr-only">
+                            <Input
+                                    ref={attachmentInputRef}
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                                    className="sr-only block relative max-w-0 items-center"
+                                    onChange={e => {
+                                        const file = e.target.files?.[0]
+                                        if (file) uploadAttachmentMutation.mutate(file)
+                                        e.target.value = ""
+                                    }}
+                                />
                         </div>
-
-                        {directionsHref && (
-                            <div className="px-5 py-3 border-t border-border flex items-center justify-center gap-1.5">
-                                {MAP_SERVICES.map(service => (
-                                    <button
-                                        key={service.id}
-                                        type="button"
-                                        onClick={() => chooseMapService(service.id)}
-                                        className={cn(
-                                            "text-xs font-medium px-2.5 py-1 rounded-full transition-colors",
-                                            preferredMap === service.id
-                                                ? "bg-slate-800 text-white"
-                                                : "text-muted-foreground hover:text-muted-foreground hover:bg-muted"
-                                        )}
-                                    >
-                                        {service.label}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-
-                        {/* This day's own task */}
-                        {job.task?.trim() && (
-                            <div className="mx-5 mt-2">
+                        <div className="p-5 flex flex-col gap-3">
+                            {/* This day's own task */}
+                            {job.task?.trim() && (
                                 <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 dark:bg-blue-500/10 dark:border-blue-500/30">
                                     <p className="text-xs font-bold text-blue-700 uppercase tracking-wide dark:text-blue-300">Today's task</p>
                                     <p className="text-sm font-semibold text-foreground mt-1 whitespace-pre-line">{job.task}</p>
                                 </div>
-                            </div>
-                        )}
+                            )}
 
-                        {/* Notes */}
-                        {job.description && (
-                            <div className="mx-5 mb-5 mt-2">
-                                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+                            {/* Notes */}
+                            {job.description ? (
+                                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 dark:bg-amber-500/10 dark:border-amber-500/30">
                                     <div className="flex items-center gap-2 mb-2">
                                         <AlertCircle size={14} className="text-amber-600" />
-                                        <p className="text-xs font-bold text-amber-800 uppercase tracking-wide">Manager Notes</p>
+                                        <p className="text-xs font-bold text-amber-800 uppercase tracking-wide dark:text-amber-300">Manager Notes</p>
                                     </div>
-                                    <p className="text-sm text-amber-800 leading-relaxed">{job.description}</p>
+                                    <p className="text-sm text-amber-800 leading-relaxed whitespace-pre-line dark:text-amber-200">{job.description}</p>
                                 </div>
-                            </div>
-                        )}
+                            ) : !job.task?.trim() && (
+                                <p className="text-sm text-muted-foreground">No notes for this job.</p>
+                            )}
 
-                        {/* Attachment — optional file for assigned workers, e.g. a photo of
-                            a door passcode or access instructions. */}
-                        <div className="mx-5 mb-5 mt-2">
-                            <Input
-
-                                ref={attachmentInputRef}
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp,application/pdf"
-                                className="sr-only block relative max-w-0 items-center"
-                                onChange={e => {
-                                    const file = e.target.files?.[0]
-                                    if (file) uploadAttachmentMutation.mutate(file)
-                                    e.target.value = ""
-                                }}
-                            />
-                            {job.attachment ? (
-                                <div className="flex items-center gap-2.5 bg-muted border border-[var(--border)] rounded-xl px-4 py-3">
-                                    <FileText size={16} className="text-muted-foreground shrink-0" />
-                                    <a
-                                        href={job.attachment.url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="text-sm font-medium text-foreground hover:text-foreground underline underline-offset-2 truncate flex-1 min-w-0"
-                                    >
-                                        {job.attachment.filename}
-                                    </a>
+                            {/* Attachment — optional file for assigned workers, e.g. a photo of
+                                a door passcode or access instructions. */}
+                            <div>
+                                {job.attachment ? (
+                                    <div className="flex items-center gap-2.5 bg-muted border border-[var(--border)] rounded-xl px-4 py-3">
+                                        <Paperclip size={15} className="text-muted-foreground shrink-0" />
+                                        <a
+                                            href={job.attachment.url}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="text-sm font-medium text-foreground hover:text-foreground underline underline-offset-2 truncate flex-1 min-w-0"
+                                        >
+                                            {job.attachment.filename}
+                                        </a>
+                                        <button
+                                            type="button"
+                                            onClick={() => attachmentInputRef.current?.click()}
+                                            disabled={uploadAttachmentMutation.isPending}
+                                            className="text-xs font-semibold text-muted-foreground hover:text-foreground shrink-0"
+                                        >
+                                            Replace
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => deleteAttachmentMutation.mutate()}
+                                            disabled={deleteAttachmentMutation.isPending}
+                                            className="text-xs font-semibold text-rose-500 hover:text-rose-700 shrink-0"
+                                        >
+                                            Remove
+                                        </button>
+                                    </div>
+                                ) : (
                                     <button
                                         type="button"
                                         onClick={() => attachmentInputRef.current?.click()}
                                         disabled={uploadAttachmentMutation.isPending}
-                                        className="text-xs font-semibold text-muted-foreground hover:text-foreground shrink-0"
+                                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground border border-dashed border-[#CBD5E1] rounded-xl px-4 py-3 w-full justify-center hover:bg-muted transition-colors"
                                     >
-                                        Replace
+                                        <Paperclip size={14} />
+                                        {uploadAttachmentMutation.isPending ? "Uploading…" : "Add attachment (optional)"}
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => deleteAttachmentMutation.mutate()}
-                                        disabled={deleteAttachmentMutation.isPending}
-                                        className="text-xs font-semibold text-rose-500 hover:text-rose-700 shrink-0"
-                                    >
-                                        Remove
-                                    </button>
-                                </div>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={() => attachmentInputRef.current?.click()}
-                                    disabled={uploadAttachmentMutation.isPending}
-                                    className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground border border-dashed border-[#CBD5E1] rounded-xl px-4 py-3 w-full justify-center hover:bg-muted transition-colors"
-                                >
-                                    <Paperclip size={14} />
-                                    {uploadAttachmentMutation.isPending ? "Uploading…" : "Add attachment (optional)"}
-                                </button>
-                            )}
+                                )}
+                            </div>
                         </div>
                     </Card>
 
@@ -1334,6 +1387,59 @@ export function JobDetail() {
                         </Card>
                     )}
 
+
+                    {/* Location — map, map app choice and the clock-in rule */}
+                    <Card>
+                        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
+                            <div className="min-w-0">
+                                <h3 className="text-sm font-semibold text-foreground">Location</h3>
+                                <p className="text-xs text-muted-foreground mt-0.5 truncate">{siteAddress || job.location || "No address"}</p>
+                            </div>
+                            {directionsHref && (
+                                <a href={directionsHref} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800 shrink-0">
+                                    <Navigation size={11} /> Directions
+                                </a>
+                            )}
+                        </div>
+                        <div className="p-5 flex flex-col gap-3">
+                            {job.coordinates?.lat != null && job.coordinates?.lng != null && (
+                                <iframe
+                                    title={`Map of ${job.location}`}
+                                    loading="lazy"
+                                    className="w-full h-48 rounded-xl border border-[var(--border)] bg-muted"
+                                    src={`https://www.openstreetmap.org/export/embed.html?bbox=${job.coordinates.lng - 0.006}%2C${job.coordinates.lat - 0.0035}%2C${job.coordinates.lng + 0.006}%2C${job.coordinates.lat + 0.0035}&layer=mapnik&marker=${job.coordinates.lat}%2C${job.coordinates.lng}`}
+                                />
+                            )}
+                            {directionsHref && (
+                                <div className="flex items-center gap-1.5">
+                                    {MAP_SERVICES.map(service => (
+                                        <button
+                                            key={service.id}
+                                            type="button"
+                                            onClick={() => chooseMapService(service.id)}
+                                            className={cn(
+                                                "flex-1 text-xs font-semibold px-2.5 py-2 rounded-lg border transition-colors",
+                                                preferredMap === service.id
+                                                    ? "bg-slate-800 text-white border-slate-800"
+                                                    : "text-muted-foreground border-[var(--border)] hover:bg-muted"
+                                            )}
+                                        >
+                                            {service.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="text-muted-foreground">Clock-in rule</span>
+                                <span className="font-semibold text-foreground">
+                                    {geofenceLabel}{job?.geofenceMode && job.geofenceMode !== "off" && job.geofenceRadiusMeters ? ` · ${job.geofenceRadiusMeters} m` : ""}
+                                </span>
+                            </div>
+                        </div>
+                    </Card>
+                    </div>
+
+                    <div className={tabSection("pay")}>
                     {/* Worker time logs */}
                     {assignedWorkers.length > 0 && (
                         <Card>
@@ -1353,6 +1459,7 @@ export function JobDetail() {
                                     <Download size={12} /> Export
                                 </button>
                             </div>
+                            <div className="overflow-x-auto"><div className="min-w-[680px]">
 
                             {/* Table header */}
                             <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-4 px-5 py-2.5 bg-muted/60 border-b border-[var(--border)] items-center">
@@ -1478,9 +1585,13 @@ export function JobDetail() {
                                 <p className="text-xs font-bold text-emerald-700">{formatDuration(totalMinutes)}</p>
                                 <span />
                             </div>
+                            </div></div>
                         </Card>
                     )}
 
+                    </div>
+
+                    <div className={tabSection("activity")}>
                     {/* Activity timeline */}
                     <Card className="p-5">
                         <h3 className="text-sm font-semibold text-foreground mb-5">Activity Timeline</h3>
@@ -1508,14 +1619,16 @@ export function JobDetail() {
                                 ))}
                         </div>
                     </Card>
+                    </div>
                 </div>
 
                 {/* Right — 1 col */}
                 <div className="flex flex-col gap-5">
 
+                    <div className={tabSection("details")}>
                     {/* Manager actions */}
                     <Card className="p-5">
-                        <h3 className="text-sm font-semibold text-foreground mb-3">Actions</h3>
+                        <h3 className="text-sm font-semibold text-foreground mb-3">Status & actions</h3>
                         <div className="flex flex-col gap-2.5">
                             {job?.status === 'in-progress' && (
                                 <button
@@ -1775,27 +1888,6 @@ export function JobDetail() {
 
 
 
-                            <button
-                                onClick={() => onNavigate(`/jobs/${id}/edit`, backLinkState(job.title))}
-                                title={isJobLocked(job) ? "This job has already happened — its date, time, rates, assigned workers and checklist are locked, but everything else (title, notes, etc.) can still be edited" : undefined}
-                                className="w-full h-10 rounded-xl border border-[var(--border)] text-sm font-semibold text-muted-foreground hover:bg-muted flex items-center justify-center gap-2 transition-colors"
-                            >
-                                <Edit size={13} className="text-muted-foreground" /> Edit Job
-                            </button>
-                            <button
-                                onClick={() => duplicateJobMutation.mutate(id!)}
-                                disabled={duplicateJobMutation.isPending}
-                                className="w-full h-10 rounded-xl border border-[var(--border)] text-sm font-semibold text-muted-foreground hover:bg-muted flex items-center justify-center gap-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                            >
-                                <Copy size={13} className="text-muted-foreground" /> {duplicateJobMutation.isPending ? "Duplicating..." : "Duplicate"}
-                            </button>
-                            <button
-                                onClick={() => setSaveTemplateOpen(true)}
-                                className="w-full h-10 rounded-xl border border-[var(--border)] text-sm font-semibold text-muted-foreground hover:bg-muted flex items-center justify-center gap-2 transition-colors"
-                            >
-                                <LayoutTemplate size={13} className="text-muted-foreground" /> Save as template
-                            </button>
-                            <SaveAsTemplateDialog jobId={id!} jobTitle={job.title} open={saveTemplateOpen} onOpenChange={setSaveTemplateOpen} />
 
                         </div>
                     </Card>
@@ -2269,6 +2361,31 @@ export function JobDetail() {
                             )}
                         </div>
                     </Card>
+                    </div>
+
+                    <div className={tabSection("pay")}>
+                    {/* Hours at a glance */}
+                    <Card className="p-5">
+                        <div className="flex items-center justify-between mb-4">
+                            <h3 className="text-sm font-semibold text-foreground">Hours</h3>
+                            {pendingOvertimeWorkers.length > 0
+                                ? <span className="text-[10px] font-semibold text-amber-700 bg-amber-100 px-2 py-1 rounded-full">Review needed</span>
+                                : job.status === "completed" && <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-1 rounded-full">Approved</span>}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            {[
+                                { label: "Scheduled", value: `${formatDuration(job.minutes)}${assignedWorkers.length > 1 ? " each" : ""}` },
+                                { label: "Clocked", value: totalMinutes > 0 ? formatDuration(totalMinutes) : "—" },
+                                { label: "Approved (paid)", value: approvedTotal != null ? formatDuration(approvedTotal) : "—" },
+                                { label: "Overtime", value: overtimeTotal > 0 ? formatDuration(overtimeTotal) : "—" },
+                            ].map(t => (
+                                <div key={t.label} className="rounded-xl bg-muted/60 border border-[var(--border)] px-3 py-2.5">
+                                    <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide">{t.label}</p>
+                                    <p className="text-sm font-bold text-foreground mt-0.5 mono">{t.value}</p>
+                                </div>
+                            ))}
+                        </div>
+                    </Card>
                     {/* Cost estimate */}
                     <Card className="p-5">
                         <h3 className="text-sm font-semibold text-foreground mb-4">Cost Summary</h3>
@@ -2296,39 +2413,94 @@ export function JobDetail() {
                                 <p className="text-sm font-bold text-foreground">Estimated Cost</p>
                                 <p className="text-base font-bold text-foreground mono">{formatCurrency(estimatedCost)}</p>
                             </div>
-                        </div>
-                    </Card>
-
-                    {/* Attachments */}
-                    <Card className="p-5">
-                        <div className="flex items-center justify-between mb-3">
-                            <h3 className="text-sm font-semibold text-foreground">Attachments</h3>
-                            <Link to={`/jobs/${id}/edit?edit=attachments`} state={backLinkState(job.title)} className="flex items-center gap-1.5">
-                                <button className="text-xs text-blue-600 font-semibold hover:text-blue-800 transition-colors"
-                                >+ Add</button>
-                            </Link>
-                        </div>
-                        <div className="flex flex-col gap-2">
-                            {[
-                                { name: 'Site_Briefing.pdf', size: '284 KB', icon: FileText },
-                                { name: 'Access_Passes.jpg', size: '1.2 MB', icon: Camera },
-                            ].map(f => (
-                                <div key={f.name} className="flex items-center gap-3 p-2.5 rounded-xl border border-[var(--border)] hover:bg-muted cursor-pointer transition-colors">
-                                    <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                                        <f.icon size={14} className="text-muted-foreground" />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-semibold text-foreground truncate">{f.name}</p>
-                                        <p className="text-[10px] text-muted-foreground">{f.size}</p>
-                                    </div>
-                                    <Download size={13} className="text-muted-foreground shrink-0" />
+                            {estimatedCharge != null && (
+                                <div className="flex items-center justify-between">
+                                    <p className="text-xs text-muted-foreground">Est. client charge</p>
+                                    <p className="text-xs font-semibold text-foreground mono">{formatCurrency(estimatedCharge)}</p>
                                 </div>
-                            ))}
+                            )}
+                            {estimatedMargin != null && (
+                                <div className="flex items-center justify-between">
+                                    <p className="text-xs font-semibold text-foreground">Est. margin</p>
+                                    <p className={cn("text-sm font-bold mono", estimatedMargin >= 0 ? "text-emerald-700" : "text-rose-600")}>
+                                        {formatCurrency(estimatedMargin)}{estimatedCharge ? ` · ${Math.round((estimatedMargin / estimatedCharge) * 100)}%` : ""}
+                                    </p>
+                                </div>
+                            )}
                         </div>
                     </Card>
+                    </div>
+
+                    <div className={tabSection("activity")}>
+                    {/* Progress — what's happened, and what's next */}
+                    <Card className="p-5">
+                        <h3 className="text-sm font-semibold text-foreground mb-3">Progress</h3>
+                        {job.status === "cancelled" ? (
+                            <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-3 dark:bg-red-500/10 dark:border-red-500/30">
+                                <XCircle size={15} /> This job was cancelled{firstOf("job_cancelled") ? ` on ${dayjs(firstOf("job_cancelled")).format("D MMM, HH:mm")}` : ""}.
+                            </div>
+                        ) : (
+                            <ol className="relative pl-6">
+                                <span className="absolute left-[7px] top-2 bottom-2 w-px bg-[var(--border)]" />
+                                {progressSteps.map((s, i) => (
+                                    <li key={s.label} className="relative flex items-center justify-between gap-3 py-1.5">
+                                        <span className={cn(
+                                            "absolute -left-6 top-1/2 -translate-y-1/2 size-[15px] rounded-full border-2 bg-card flex items-center justify-center",
+                                            s.done ? "bg-emerald-500 border-emerald-500" : i === nextStepIndex ? "border-[var(--primary)]" : "border-slate-300"
+                                        )}>
+                                            {s.done && <Check size={9} className="text-white" strokeWidth={3} />}
+                                        </span>
+                                        <span className={cn("text-sm", s.done ? "text-foreground" : i === nextStepIndex ? "font-semibold text-foreground" : "text-muted-foreground")}>
+                                            {s.label}
+                                        </span>
+                                        {s.action ?? (s.done && s.at && (
+                                            <span className="text-xs text-muted-foreground shrink-0">{dayjs(s.at).format("D MMM, HH:mm")}</span>
+                                        ))}
+                                    </li>
+                                ))}
+                            </ol>
+                        )}
+                    </Card>
+                    </div>
                 </div>
             </div>
 
+
+            <SaveAsTemplateDialog jobId={id!} jobTitle={job.title} open={saveTemplateOpen} onOpenChange={setSaveTemplateOpen} />
+
+            {/* Phones: main actions stay under your thumb */}
+            <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-card/95 backdrop-blur px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2">
+                <Button variant="outline" className="h-11" onClick={() => onNavigate(`/jobs/${id}/edit`, backLinkState(job.title))}>
+                    <Edit size={15} /> Edit
+                </Button>
+                {primaryAction ? (
+                    <Button className="h-11 flex-1" onClick={primaryAction.onClick}>
+                        <primaryAction.icon size={15} /> {primaryAction.label}
+                    </Button>
+                ) : <span className="flex-1" />}
+                <Sheet open={moreSheetOpen} onOpenChange={setMoreSheetOpen}>
+                    <SheetTrigger asChild>
+                        <Button variant="outline" size="icon" className="h-11 w-11" aria-label="More actions"><MoreHorizontal size={17} /></Button>
+                    </SheetTrigger>
+                    <SheetContent side="bottom" className="rounded-t-2xl px-2 pb-6">
+                        <div className="mx-auto mt-2 mb-1 h-1.5 w-10 rounded-full bg-muted-foreground/30" />
+                        {moreItems.map(item => (
+                            <button
+                                key={item.label}
+                                type="button"
+                                disabled={item.disabled}
+                                onClick={() => runMoreItem(item.onClick)}
+                                className={cn(
+                                    "flex items-center gap-3 px-4 py-3.5 rounded-xl text-[15px] text-left disabled:opacity-60",
+                                    item.danger ? "text-red-600" : "text-foreground"
+                                )}
+                            >
+                                <item.icon size={17} /> {item.label}
+                            </button>
+                        ))}
+                    </SheetContent>
+                </Sheet>
+            </div>
             <AssignWorkersModal
                 // assignedWorkers
                 jobId={id!}
