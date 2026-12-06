@@ -172,7 +172,7 @@ export function Dashboard() {
         />
         <StatCard
           label="Hours This Week"
-          link="/reports"//change this later to match the exact date filter for this week, currently it just shows all hours
+          link="/reports/timesheets?period=this-week"
           value={stats.stats.hoursThisWeek.total}
           sub={`of ${stats.stats.hoursThisWeek.target} target`}
           icon={<Clock size={16} />}
