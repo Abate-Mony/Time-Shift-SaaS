@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Outlet, useOutletContext } from 'react-router'
+import { Outlet, useOutletContext, useSearchParams } from 'react-router'
 import dayjs from 'dayjs'
 import { Download, FileText, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -48,6 +48,23 @@ const monthToRange = (month: string): DateRange => ({
   end: dayjs(month, 'YYYY-MM').endOf('month').format('YYYY-MM-DD'),
 })
 
+// Monday-start weeks, the same as the dashboard's "Hours This Week".
+const mondayOf = (d: dayjs.Dayjs) => d.subtract((d.day() + 6) % 7, 'day').startOf('day')
+const weekToRange = (weeksAgo: number): DateRange => {
+  const start = mondayOf(dayjs()).subtract(weeksAgo, 'week')
+  return { start: start.format('YYYY-MM-DD'), end: start.add(6, 'day').format('YYYY-MM-DD') }
+}
+
+// Everything the period picker offers. `value` also works in the URL as
+// ?period=… — the dashboard's Hours This Week card links to
+// /reports/timesheets?period=this-week.
+const PERIOD_OPTIONS: { value: string; label: string; range: () => DateRange }[] = [
+  { value: 'this-week', label: 'This week', range: () => weekToRange(0) },
+  { value: 'last-week', label: 'Last week', range: () => weekToRange(1) },
+  ...MONTH_OPTIONS.map(m => ({ value: m.month, label: m.label, range: () => monthToRange(m.month) })),
+]
+const DEFAULT_PERIOD = MONTH_OPTIONS[0].month
+
 const NAV_LINKS = [
   { to: '/reports', label: 'Overview', end: true },
   { to: '/reports/payroll', label: 'Payroll' },
@@ -59,13 +76,24 @@ const NAV_LINKS = [
 ]
 
 export default function ReportLayout() {
-  const [dateRange, setDateRange] = useState<DateRange>(() => monthToRange(MONTH_OPTIONS[0].month))
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [dateRange, setDateRange] = useState<DateRange>(() =>
+    (PERIOD_OPTIONS.find(p => p.value === searchParams.get('period')) ?? PERIOD_OPTIONS.find(p => p.value === DEFAULT_PERIOD)!).range()
+  )
+  const choosePeriod = (value: string) => {
+    const option = PERIOD_OPTIONS.find(p => p.value === value)
+    if (!option) return
+    setDateRange(option.range())
+    const next = new URLSearchParams(searchParams)
+    next.set('period', value)
+    setSearchParams(next, { replace: true })
+  }
   const { hasFeature } = useCompanyPlan()
   const canViewAdvancedReports = hasFeature('advancedReports')
 
-  const selectedMonth =
-    MONTH_OPTIONS.find(m => monthToRange(m.month).start === dateRange.start)?.month
-    ?? MONTH_OPTIONS[0].month
+  const selectedPeriod =
+    PERIOD_OPTIONS.find(p => { const r = p.range(); return r.start === dateRange.start && r.end === dateRange.end })?.value
+    ?? DEFAULT_PERIOD
 
   const context: ReportsOutletContext = {
     dateRange,
@@ -89,12 +117,12 @@ export default function ReportLayout() {
             <FileText size={13} /> Export PDF
           </Button>
           <select
-            value={selectedMonth}
-            onChange={e => setDateRange(monthToRange(e.target.value))}
+            value={selectedPeriod}
+            onChange={e => choosePeriod(e.target.value)}
             className="h-9 px-3 border border-[var(--border)] rounded-lg text-sm text-muted-foreground bg-card focus:outline-none appearance-none cursor-pointer"
           >
-            {MONTH_OPTIONS.map(m => (
-              <option key={m.month} value={m.month}>{m.label}</option>
+            {PERIOD_OPTIONS.map(p => (
+              <option key={p.value} value={p.value}>{p.label}</option>
             ))}
           </select>
         </div>
