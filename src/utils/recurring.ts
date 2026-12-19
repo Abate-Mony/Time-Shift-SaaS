@@ -17,7 +17,8 @@ export interface RecurringSchedule {
     location: string
     startTime: string
     endTime: string
-    client?: string
+    /** Populated as { _id, name } on the detail endpoint; just an id elsewhere. */
+    client?: string | { _id: string; name: string } | null
     payRate: number
     chargeType: 'hourly' | 'fixed'
     chargeRate: number

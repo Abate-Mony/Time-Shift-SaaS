@@ -252,6 +252,7 @@ const FREQUENCIES: { value: Frequency; label: string }[] = [
 ]
 
 export interface EditPatternForm {
+    title: string
     frequency: Frequency
     interval: number
     daysOfWeek: number[]
@@ -294,6 +295,7 @@ function EditPatternDialog({
     loading: boolean
 }) {
     const buildFormFromDetail = (d: RecurringDetail): EditPatternForm => ({
+        title: d.templateJob.title,
         frequency: d.frequency,
         interval: d.interval,
         daysOfWeek: d.daysOfWeek ?? [],
@@ -334,6 +336,7 @@ function EditPatternDialog({
         return { ...f, workerPayRates: next }
     })
 
+    const titleMissing = !form.title.trim()
     const daysMissing = form.frequency === 'weekly' && form.daysOfWeek.length === 0
     const timeMissing = !form.startTime || !form.endTime
     const payRateInvalid = form.payRate !== '' && (Number.isNaN(Number(form.payRate)) || Number(form.payRate) < 0)
@@ -354,6 +357,8 @@ function EditPatternDialog({
 
     const initial = initialFormRef.current
     const isDirty =
+        form.title.trim() !== initial.title ||
+        form.autoAccept !== initial.autoAccept ||
         form.frequency !== initial.frequency ||
         form.interval !== initial.interval ||
         !sameMembers(form.daysOfWeek, initial.daysOfWeek) ||
@@ -370,7 +375,7 @@ function EditPatternDialog({
         form.geofenceMode !== initial.geofenceMode ||
         form.geofenceRadiusMeters !== initial.geofenceRadiusMeters
 
-    const canSubmit = !daysMissing && !timeMissing && !payRateInvalid && !chargeRateInvalid &&
+    const canSubmit = !titleMissing && !daysMissing && !timeMissing && !payRateInvalid && !chargeRateInvalid &&
         !chargeAmountInvalid && !radiusInvalid && form.interval >= 1 && isDirty
 
     const shiftHours = shiftHoursFrom(form.startTime, form.endTime)
@@ -392,6 +397,24 @@ function EditPatternDialog({
                 </div>
 
                 <div className="px-6 py-5 flex flex-col gap-5 overflow-y-auto">
+                    {/* Name */}
+                    <div className="flex flex-col gap-2">
+                        <label htmlFor="schedule-title" className="text-sm font-semibold text-foreground">Name</label>
+                        <input
+                            id="schedule-title"
+                            type="text"
+                            maxLength={200}
+                            value={form.title}
+                            onChange={e => setForm(v => ({ ...v, title: e.target.value }))}
+                            className={`h-10 px-3 rounded-xl border bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 ${titleMissing ? 'border-red-300' : 'border-border'}`}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                            {titleMissing
+                                ? 'A name is required.'
+                                : 'Renames upcoming shifts too, including accepted ones. Past shifts keep their old name.'}
+                        </p>
+                    </div>
+
                     {/* Frequency */}
                     <div className="flex flex-col gap-2">
                         <label className="text-sm font-semibold text-foreground">Repeats</label>
@@ -1046,6 +1069,8 @@ export function RecurringJobDetail() {
     const editMutation = useMutation({
         mutationFn: (form: EditPatternForm) =>
             customFetch.patch(`/recurring-jobs/${id}`, {
+                // Only sent when changed, so a plain pattern edit never touches names
+                title: form.title.trim() !== detail.templateJob.title ? form.title.trim() : undefined,
                 frequency: form.frequency,
                 interval: form.interval,
                 daysOfWeek: form.frequency === 'weekly' ? form.daysOfWeek : undefined,
@@ -1071,12 +1096,16 @@ export function RecurringJobDetail() {
             setShowEdit(false)
             invalidateSchedule(id)
             toast.success(
-                `Schedule updated. ${data.regenerated} shift${data.regenerated === 1 ? '' : 's'} regenerated under the new pattern — any already accepted by a worker were left as-is.`,
+                `Schedule updated.${data.renamedShifts ? ` ${data.renamedShifts} upcoming shift${data.renamedShifts === 1 ? '' : 's'} renamed.` : ''} ${data.regenerated} shift${data.regenerated === 1 ? '' : 's'} regenerated under the new pattern — any already accepted by a worker were left as-is.`,
                 { duration: 7000 }
             )
         },
         onError: (err: any) => toast.error(err.response?.data?.msg ?? 'Failed to update the schedule.'),
     })
+
+    // Populated as { name } by the detail endpoint. Never show a bare id.
+    const rawClient = detail.templateJob.client
+    const clientName = rawClient && typeof rawClient === 'object' ? rawClient.name : null
 
     const endDatePassed = !!detail.endDate && new Date(detail.endDate) < new Date()
 
@@ -1105,7 +1134,7 @@ export function RecurringJobDetail() {
                     </p>
                     <p className="text-xs text-muted-foreground flex items-center gap-1">
                         <MapPin size={11} />
-                        {detail.templateJob.client ? `${detail.templateJob.client} · ` : ''}{detail.templateJob.location}
+                        {clientName ? `${clientName} · ` : ''}{detail.templateJob.location}
                     </p>
                 </div>
 
