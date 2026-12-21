@@ -206,9 +206,10 @@ function ActionsMenu({
   const hasAnyAction = row.status === 'pending'
     || row.role === 'worker'
     || !!row.restriction
-    || (row.role !== 'admin' && row.role !== 'owner')
+    || row.role !== "owner"
+  //  (row.role !== 'admin' && row.role !== 'owner')
   if (!hasAnyAction) return <div className="w-8 h-8" />
-const linkToProfile = row.role === 'worker' ? `/workers/${row.key}/worker-profile` : `/team/${row.key}/profile`
+  const linkToProfile = row.role === 'worker' ? `/workers/${row.key}/worker-profile` : `/team/${row.key}/profile`
   return (
     <div ref={ref} className="relative">
       <button
@@ -236,10 +237,6 @@ const linkToProfile = row.role === 'worker' ? `/workers/${row.key}/worker-profil
             ) : (
               <>
                 {/* Active managers don't have a profile page yet */}
-                {["manager","worker","admin"].includes(row.role) ? (
-                  // team/:id/profile
-                  // redirects to workers/:id/profile for workers, team/:id/profile for managers/admins
-                  // This is done so that the profile page can be shared with other managers/admins, but workers are redirected to their own profile page.
                   <Link
                     to={linkToProfile}
                     state={backLinkState('Team')}
@@ -249,7 +246,6 @@ const linkToProfile = row.role === 'worker' ? `/workers/${row.key}/worker-profil
                   >
                     <User size={13} className="shrink-0" /> View profile
                   </Link>
-                ) : null}
                 {row.role === 'worker' && <div className="h-px bg-muted my-1" />}
                 {row.restriction?.appeal?.status === 'pending' && (
                   <MenuButton
