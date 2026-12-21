@@ -49,7 +49,7 @@ const deletedJobsQuery = (page: number) => ({
 
 function errorMessage(error: unknown): string {
   const e = error as { response?: { data?: { message?: string; msg?: string } } }
-  return e?.response?.data?.message || e?.response?.data?.msg || "Couldn't restore this job. Please try again."
+  return e?.response?.data?.message || e?.response?.data?.msg || "Couldn't complete this action. Please try again."
 }
 
 const displayDate = (date?: string | null, withTime = false) =>
@@ -148,7 +148,7 @@ export function DeletedJobsPage() {
             {data && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold">{data.totalJobs}</span>}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Review soft-deleted jobs and restore them to your schedule.
+            Restore deleted jobs or permanently delete eligible records.
           </p>
         </div>
         <button type="button" onClick={() => void refetch()} disabled={!allowed || isFetching}
