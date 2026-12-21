@@ -66,6 +66,8 @@ export function DeletedJobsPage() {
   const { data: currentUser } = useQuery(userQuery)
   const role = context?.user?.role ?? currentUser?.user?.role
   const allowed = isAdminRole(role)
+  const [selected, setSelected] = useState<string[]>([])
+  const [purgeIds, setPurgeIds] = useState<string[]>([])
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
   const [jobToRestore, setJobToRestore] = useState<DeletedJob | null>(null)
@@ -103,6 +105,27 @@ export function DeletedJobsPage() {
     },
     onError: error => toast.error(errorMessage(error)),
   })
+
+  useEffect(() => { setSelected([]) }, [page, search])
+  const purge = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const failures: string[] = []
+      let count = 0
+      for (const id of ids) {
+        try { await customFetch.delete(`/jobs/${id}/permanent`); count++ }
+        catch (error) { failures.push(errorMessage(error)) }
+      }
+      return { count, failures }
+    },
+    onSuccess: async ({ count, failures }) => {
+      setPurgeIds([])
+      setSelected([])
+      if (count) toast.success(`${count} job(s) permanently deleted.`)
+      if (failures.length) toast.error(`${failures.length} job(s) not deleted: ${failures[0]}`)
+      await queryClient.invalidateQueries({ queryKey: ["jobs"] })
+    },
+  })
+  const selectedVisible = visible.filter(job => selected.includes(job._id)).map(job => job._id)
 
   if (role && !allowed) {
     return (
@@ -172,10 +195,12 @@ export function DeletedJobsPage() {
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-card">
+          {selectedVisible.length > 0 && <div className="flex items-center justify-between gap-2 border-b p-3"><span className="text-sm">{selectedVisible.length} selected</span><button type="button" disabled={purge.isPending} onClick={() => setPurgeIds(selectedVisible)} className="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white">Delete permanently</button></div>}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="border-b bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <tr>
+                  <th className="px-4 py-3"><input type="checkbox" aria-label="Select all visible jobs" checked={visible.length > 0 && selectedVisible.length === visible.length} onChange={e => setSelected(e.target.checked ? visible.map(job => job._id) : [])} /></th>
                   <th className="px-4 py-3">Job / client</th>
                   <th className="px-4 py-3">Scheduled</th>
                   <th className="px-4 py-3">Deleted by</th>
@@ -186,6 +211,7 @@ export function DeletedJobsPage() {
               <tbody className="divide-y divide-[var(--border)]">
                 {visible.map(job => (
                   <tr key={job._id} className="hover:bg-muted/30">
+                    <td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${job.title}`} checked={selected.includes(job._id)} onChange={e => setSelected(prev => e.target.checked ? [...prev, job._id] : prev.filter(id => id !== job._id))} /></td>
                     <td className="px-4 py-3">
                       <p className="font-semibold">{job.title}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">{displayName(job.client)}</p>
@@ -206,6 +232,7 @@ export function DeletedJobsPage() {
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold hover:bg-muted">
                         <RotateCcw size={13} /> Restore
                       </button>
+                      <button type="button" disabled={purge.isPending} onClick={() => setPurgeIds([job._id])} className="ml-2 inline-flex h-8 items-center gap-1 rounded-lg border border-red-300 px-2 text-xs font-semibold text-red-600 hover:bg-red-50"><Trash2 size={13} /> Delete permanently</button>
                     </td>
                   </tr>
                 ))}
@@ -231,6 +258,18 @@ export function DeletedJobsPage() {
         </div>
       )}
 
+      <AlertDialog open={purgeIds.length > 0} onOpenChange={open => { if (!open && !purge.isPending) setPurgeIds([]) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Permanently delete {purgeIds.length} job(s)?</AlertDialogTitle>
+            <AlertDialogDescription>This removes eligible jobs and their unworked assignments from the database. This cannot be undone. Jobs with protected records will be rejected.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={purge.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={purge.isPending} className="bg-red-600 text-white hover:bg-red-700" onClick={e => { e.preventDefault(); purge.mutate(purgeIds) }}>{purge.isPending ? "Deleting…" : "Delete permanently"}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={!!jobToRestore} onOpenChange={open => { if (!open && !restore.isPending) setJobToRestore(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
