@@ -239,10 +239,12 @@ function ActionsMenu({
                 {["manager","worker","admin"].includes(row.role) ? (
                   // team/:id/profile
                   // redirects to workers/:id/profile for workers, team/:id/profile for managers/admins
+                  // This is done so that the profile page can be shared with other managers/admins, but workers are redirected to their own profile page.
                   <Link
                     to={`/${row.role=="worker" ? "worker" : "team"}/${row.key}/profile`}
                     state={backLinkState('Team')}
                     onClick={() => setOpen(false)}
+                    // 
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm transition-colors text-left text-foreground hover:bg-muted"
                   >
                     <User size={13} className="shrink-0" /> View profile
