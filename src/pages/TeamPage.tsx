@@ -236,16 +236,18 @@ function ActionsMenu({
             ) : (
               <>
                 {/* Active managers don't have a profile page yet */}
-                {row.role === 'worker' && (
+                {["manager","worker","admin"].includes(row.role) ? (
+                  // team/:id/profile
+                  // redirects to workers/:id/profile for workers, team/:id/profile for managers/admins
                   <Link
-                    to={`/workers/${row.key}/worker-profile`}
+                    to={`/${row.role=="worker" ? "workers" : "team"}/${row.key}/profile`}
                     state={backLinkState('Team')}
                     onClick={() => setOpen(false)}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm transition-colors text-left text-foreground hover:bg-muted"
                   >
                     <User size={13} className="shrink-0" /> View profile
                   </Link>
-                )}
+                ) : null}
                 {row.role === 'worker' && <div className="h-px bg-muted my-1" />}
                 {row.restriction?.appeal?.status === 'pending' && (
                   <MenuButton
