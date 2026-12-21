@@ -240,7 +240,7 @@ function ActionsMenu({
                   // team/:id/profile
                   // redirects to workers/:id/profile for workers, team/:id/profile for managers/admins
                   <Link
-                    to={`/${row.role=="worker" ? "workers" : "team"}/${row.key}/profile`}
+                    to={`/${row.role=="worker" ? "worker" : "team"}/${row.key}/profile`}
                     state={backLinkState('Team')}
                     onClick={() => setOpen(false)}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm transition-colors text-left text-foreground hover:bg-muted"
