@@ -35,6 +35,7 @@ export { loader as openShiftsLoader } from "./worker/OpenShiftsPage"
 export { loader as singleWorkerJobLoader } from './worker/JobDetailspage'
 export { JobDetail } from "./JobDetailPage"
 export { WorkerProfile, loader as workerStatsLoader } from "./WorkerProfilePage"
+export { TeamMemberProfile, loader as teamMemberProfileLoader } from "./TeamMemberProfilePage"
 export { JoinUsLayout } from "../layouts/create-acount-layout"
 export { PreviewJoinUsUser } from "./PreviewJionUs"
 export { action as signupAction } from "../components/signup-form"
