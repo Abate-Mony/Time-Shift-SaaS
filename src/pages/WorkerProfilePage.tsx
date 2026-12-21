@@ -15,7 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import {
     DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useNavigate, useParams, useSearchParams, type LoaderFunctionArgs } from 'react-router'
+import { redirect, useNavigate, useParams, useSearchParams, type LoaderFunctionArgs } from 'react-router'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import customFetch from '@/utils/customFetch'
 import type { FileRef } from '@/utils/types'
@@ -148,9 +148,18 @@ const restrictionsQuery = () => ({
     queryFn: getActiveRestrictions,
 })
 
-export const loader = (queryClient: QueryClient) => async ({ params }: LoaderFunctionArgs) => {
+const MANAGEMENT_ROLES = ['owner', 'admin', 'manager']
+
+export const loader = (queryClient: QueryClient) => async ({ params, request }: LoaderFunctionArgs) => {
     const id = params.id as string
-    await queryClient.ensureQueryData(workerStatsQuery(id))
+    const data = await queryClient.ensureQueryData(workerStatsQuery(id))
+    // Owners, admins and managers have their own profile page. Every link
+    // in the app points here, so redirect rather than changing them all.
+    // "?as=worker" opens this page anyway — for managers who also work shifts.
+    const asWorker = new URL(request.url).searchParams.get('as') === 'worker'
+    if (!asWorker && MANAGEMENT_ROLES.includes(data.worker.role)) {
+        return redirect(`/team/${id}/profile`)
+    }
     return null
 }
 
