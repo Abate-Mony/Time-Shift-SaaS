@@ -31,6 +31,7 @@ import HomeScreen from "@/pages/worker/WorkerDashboard";
 import { NoActiveShift } from "@/components/ui/No_Active_Job";
 import InvitationLayout from "@/layouts/AccpetInviteLayout";
 import JobLayout from "@/layouts/JobLayout";
+import { DeletedJobsPage } from "@/pages/DeletedJobsPage";
 import RootLayout from "@/layouts/RootLayout";
 import WorkerJobLayout from "@/layouts/WorkerJobLayout";
 import AcceptInvitePage from "@/pages/acceptInvites/AcceptInvitePage";
@@ -170,6 +171,9 @@ export const router = createBrowserRouter([
                                 path: "templates",
                                 element: <JobTemplatesPage />,
                                 loader: jobTemplatesLoader(queryClient)
+                            }, {
+                                path: "deleted",
+                                element: <DeletedJobsPage />
                             }, {
                                 path: "recurring/recurring-job-detail/:id",
                                 element: <RecurringJobDetail />,
