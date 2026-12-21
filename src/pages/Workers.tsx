@@ -9,7 +9,6 @@ import {
 import { backLinkState } from '@/hooks/useBackLink'
 import { cn } from '@/lib/utils'
 import customFetch from '@/utils/customFetch'
-import { sleep } from '@/utils/sleep'
 import type { CurrentShift, User } from '@/utils/types'
 import dayjs from 'dayjs'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
@@ -81,7 +80,6 @@ const workersQuery = (params: Params) => {
         }
       ],
       queryFn: async () => {
-        await sleep(3000)
         // This page is workers-only — managers show up on the Team page
         // instead. The backend narrows /users/users to just `role=worker`.
         const { data } = await customFetch.get<any>('/users/users', {
