@@ -2,10 +2,15 @@ import { Button } from "@/components/ui/button"
 import CustomNavLink from "@/components/ui/link"
 import { Scrollable } from "@/components/ui/scrollable"
 import { Separator } from "@/components/ui/separator"
-import { Plus } from "lucide-react"
+import { Plus, Trash2 } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { userQuery } from "@/layouts/dashboardlayout"
+import { isAdminRole } from "@/utils/roles"
 import { Link, Outlet } from "react-router"
 
 const JobLayout = () => {
+    const { data } = useQuery(userQuery)
+    const showDeletedJobs = isAdminRole(data?.user?.role)
     return (
         <div className="p-6">
             {/* Header */}
@@ -37,6 +42,13 @@ const JobLayout = () => {
                     show layoutId="job-layout-links" className="w-fit" to={"/jobs/templates"}>
                     Templates
                 </CustomNavLink>
+                {showDeletedJobs && (
+                    <CustomNavLink
+                        animateClassName="bg-black/40 p-0 rounded-sm"
+                        show layoutId="job-layout-links" className="w-fit" to="/jobs/deleted">
+                        <span className="inline-flex items-center gap-1.5"><Trash2 size={13} /> Deleted Jobs</span>
+                    </CustomNavLink>
+                )}
             </Scrollable>
             <Separator className="h-px bg-black/5" />
             <Outlet />
