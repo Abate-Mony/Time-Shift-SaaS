@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { PREFILLED } from "./prefilled"
 import { useQuery } from "@tanstack/react-query"
 import dayjs, { type Dayjs } from "dayjs"
 import { AlertTriangle, Calendar, CalendarRange, ChevronLeft, ChevronRight, Clock, Repeat, X } from "lucide-react"
@@ -22,7 +23,7 @@ const fmtDay = (d: string) => dayjs(d).format("ddd D MMM")
  * per day) or Repeats (the recurring schedule, rendered by the caller).
  */
 export function WhenSection() {
-  const { form, scheduleMode, setScheduleMode, scheduleDays, multiDayBlockedReason, shiftHours, totalHours } = useCreateJob()
+  const { form, scheduleMode, setScheduleMode, scheduleDays, multiDayBlockedReason, shiftHours, totalHours, isPrefilled } = useCreateJob()
   const { hasFeature } = useCompanyPlan()
   const canRecurring = hasFeature("recurringJobs")
   const { register, watch, formState: { errors } } = form
@@ -43,7 +44,7 @@ export function WhenSection() {
           type="time"
           icon={<Clock size={14} />}
           {...register("startTime")}
-          className={cn(errors.startTime && "border-red-500!")}
+          className={cn(isPrefilled("startTime") && PREFILLED, errors.startTime && "border-red-500!")}
         />
         <FieldError message={errors.startTime?.message as string} />
       </div>
@@ -53,7 +54,7 @@ export function WhenSection() {
           type="time"
           icon={<Clock size={14} />}
           {...register("endTime")}
-          className={cn(errors.endTime && "border-red-500!")}
+          className={cn(isPrefilled("endTime") && PREFILLED, errors.endTime && "border-red-500!")}
         />
         <FieldError message={errors.endTime?.message as string} />
       </div>
