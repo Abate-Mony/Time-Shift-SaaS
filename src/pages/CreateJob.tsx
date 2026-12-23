@@ -66,6 +66,7 @@ import { clearAutosavedDraft } from "@/components/create-job/useDraftAutosave"
 import { parseRateInput } from "@/utils/workerPay"
 import { TemplatePicker } from "@/components/job-templates/TemplatePicker"
 import { filledFieldLabels, jobTemplatesQuery, markTemplateUsed, type JobTemplate } from "@/utils/jobTemplates"
+import { pastJobsQuery, type PastJob } from "@/utils/pastJobs"
 
 // ─────────────────────────────────────────────────────────────
 // Data
@@ -749,6 +750,31 @@ export function CreateJob() {
   const { data: allTemplates } = useQuery({ ...jobTemplatesQuery, enabled: !!templateId || currentStep === 1 })
   const [appliedTemplate, setAppliedTemplate] = useState<JobTemplate | null>(null)
 
+  // ── "You've done a job here before" (PastJobCard) ──────────
+  // Once a client and a location are chosen, offer to fill the form from a
+  // past job there. Only offered on a blank-slate form: a quote, booking
+  // request, template or AI draft has already decided these details.
+  const pastJobsSiteId = locationMode === "site" ? selectedSite?._id ?? null : null
+  const pastJobsKey = `${selectedClient?._id ?? ""}|${pastJobsSiteId ?? "one-off"}`
+  const pastJobsEligible =
+    !lockedFromQuote && !lockedFromBookingRequest && !appliedTemplate && aiAssumptions.length === 0 &&
+    !!selectedClient && (locationMode === "custom" || !!selectedSite)
+  const { data: pastJobs = [] } = useQuery({
+    ...pastJobsQuery(selectedClient?._id ?? "", pastJobsSiteId),
+    enabled: pastJobsEligible,
+  })
+  const [pastFill, setPastFill] = useState<{
+    title: string
+    lastDate: string
+    /** field → the value we put there; highlighted while it still holds it */
+    prefilled: Record<string, unknown>
+    /** field → what it held before, for Undo */
+    before: Record<string, unknown>
+    workersBefore: SelectedWorker[] | null
+  } | null>(null)
+  // "No thanks" applies to this client + location only; picking another brings the card back.
+  const [pastDismissedFor, setPastDismissedFor] = useState<string | null>(null)
+
   const applyTemplate = (t: JobTemplate) => {
     const opts = { shouldValidate: false, shouldDirty: true }
     setValue("title", t.title, opts)
@@ -905,6 +931,76 @@ export function CreateJob() {
     setValue("workers", next as any, { shouldValidate: true })
   }
 
+  /** Fills what's still untouched from a past job. Never the date, never per-day tasks. */
+  const applyPastJob = (p: PastJob) => {
+    const values: Record<string, unknown> = {
+      title: p.title,
+      description: p.description,
+      priority: p.priority,
+      startTime: p.startTime,
+      endTime: p.endTime,
+      requiredWorkers: p.requiredWorkers,
+      instructions: p.instructions,
+      autoAccept: p.autoAccept,
+      openToClaims: p.openToClaims,
+      requiresApproval: p.requiresApproval,
+    }
+    // 0 means "the company default", which is already filled in.
+    if (p.payRate > 0) values.payRate = p.payRate
+    if (!lockedFromQuote) {
+      values.chargeType = p.chargeType
+      if (p.chargeType === "fixed") values.chargeAmount = p.chargeAmount
+      else values.chargeRate = p.chargeRate
+    }
+
+    const prefilled: Record<string, unknown> = {}
+    const before: Record<string, unknown> = {}
+    for (const [name, value] of Object.entries(values)) {
+      if (value === "" || value === null || value === undefined) continue
+      // Anything the manager has typed or changed themselves stays as it is.
+      if (form.getFieldState(name as any).isDirty) continue
+      before[name] = getValues(name as any)
+      setValue(name as any, value as any, { shouldDirty: true, shouldValidate: false })
+      prefilled[name] = value
+    }
+
+    // The same people as last time — only if nobody's been picked yet.
+    let workersBefore: SelectedWorker[] | null = null
+    if (selectedWorkers.length === 0 && p.workers.length > 0) {
+      workersBefore = selectedWorkers
+      const next = p.workers.map(w => ({ fullname: w.fullname, email: w.email, phone: w.phone ?? "", worker: w._id }))
+      setSelectedWorkers(next)
+      setValue("workers", next as any, { shouldValidate: false })
+    }
+
+    setPastFill({ title: p.title, lastDate: p.lastDate, prefilled, before, workersBefore })
+  }
+
+  const undoPastJob = () => {
+    if (!pastFill) return
+    for (const [name, value] of Object.entries(pastFill.before)) {
+      setValue(name as any, value as any, { shouldDirty: true, shouldValidate: false })
+    }
+    if (pastFill.workersBefore) {
+      setSelectedWorkers(pastFill.workersBefore)
+      setValue("workers", pastFill.workersBefore as any, { shouldValidate: false })
+    }
+    setPastFill(null)
+  }
+
+  // A template or AI draft applied afterwards takes over — drop the "filled in from" note.
+  useEffect(() => {
+    if (pastFill && (appliedTemplate || aiAssumptions.length > 0)) setPastFill(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appliedTemplate, aiAssumptions.length])
+
+  // Watch exactly the filled fields, so a highlight clears as soon as one is edited.
+  const prefilledNames = pastFill ? Object.keys(pastFill.prefilled) : []
+  const prefilledValues = watch((prefilledNames.length ? prefilledNames : ["__none__"]) as any) as unknown[]
+  const stillPrefilled = new Set(
+    prefilledNames.filter((name, i) => Object.is(prefilledValues[i], pastFill!.prefilled[name]))
+  )
+
   // ── Render ─────────────────────────────────────────────────
 
   const stepVariants = {
@@ -946,6 +1042,15 @@ export function CreateJob() {
     handleSiteSelect,
     lockedFromQuote,
     lockedFromBookingRequest,
+    pastJobs,
+    pastJobsOffered: pastJobsEligible && pastJobs.length > 0,
+    pastFill: pastFill ? { title: pastFill.title, lastDate: pastFill.lastDate } : null,
+    applyPastJob,
+    undoPastJob,
+    pastDismissed: pastDismissedFor === pastJobsKey,
+    dismissPastJobs: () => setPastDismissedFor(pastJobsKey),
+    reopenPastJobs: () => setPastDismissedFor(null),
+    isPrefilled: (name: string) => stillPrefilled.has(name),
     generateInvoice,
     setGenerateInvoice,
     invoiceDueDate,

@@ -152,6 +152,7 @@ export function ReviewStep() {
     totalCharge,
     margin,
     goToStep,
+    pastFill,
   } = useCreateJob()
 
   const v = form.getValues()
@@ -191,6 +192,12 @@ export function ReviewStep() {
           <p className="text-sm text-blue-100/80 mt-1 max-w-xl">
             Check everything before publishing. Workers will be notified once the job goes live.
           </p>
+
+          {pastFill && (
+            <p className="text-xs text-blue-100/90 mt-2">
+              Started from {pastFill.title} ({new Date(pastFill.lastDate).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })})
+            </p>
+          )}
 
           <div className="flex flex-wrap gap-2 mt-4">
             {selectedClient && (

@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion"
+import { PREFILLED } from "../prefilled"
 import { ListChecks, MapPin, Paperclip, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -17,7 +18,7 @@ const GEOFENCE_MODES = [
 ] as const
 
 export function PoliciesStep() {
-  const { form } = useCreateJob()
+  const { form, isPrefilled } = useCreateJob()
   const { register, setValue, watch, control, formState: { errors } } = form
 
   const coordinates = watch("coordinates")
@@ -41,7 +42,7 @@ export function PoliciesStep() {
           {...register("instructions")}
           placeholder="Gate code, where to park, who to ask for..."
           rows={4}
-          className={cn(errors.instructions && "border-red-500!")}
+          className={cn(isPrefilled("instructions") && PREFILLED, errors.instructions && "border-red-500!")}
         />
         <FieldError message={errors.instructions?.message as string} />
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { PREFILLED } from "../prefilled"
 import { AnimatePresence, motion } from "framer-motion"
 import { Pencil } from "lucide-react"
 import { Input } from "@/components/ui"
@@ -16,7 +17,7 @@ const CHARGE_TYPES = [
 ] as const
 
 export function BillingStep() {
-  const { form, selectedClient, selectedWorkers, workerPayRates, totalHours: shiftHours, scheduleMode, scheduleDays, totalCost, totalCharge, margin, lockedFromQuote } =
+  const { form, selectedClient, selectedWorkers, workerPayRates, totalHours: shiftHours, scheduleMode, scheduleDays, totalCost, totalCharge, margin, lockedFromQuote, isPrefilled } =
     useCreateJob()
   const hasCustomRates = selectedWorkers.some(w => workerPayRates[w.email] !== undefined)
   const requiredRaw = form.watch("requiredWorkers")
@@ -64,7 +65,7 @@ export function BillingStep() {
             placeholder="0.00"
             icon={<span className="text-muted-foreground text-xs font-semibold">£</span>}
             {...register("payRate", { valueAsNumber: true })}
-            className={cn(errors.payRate && "border-red-500!")}
+            className={cn(isPrefilled("payRate") && PREFILLED, errors.payRate && "border-red-500!")}
           />
           <p className="text-[11px] text-muted-foreground mt-1">
             {selectedWorkers.length
@@ -179,7 +180,7 @@ export function BillingStep() {
                       placeholder="0.00"
                       icon={<span className="text-muted-foreground text-xs font-semibold">£</span>}
                       {...register("chargeAmount", { valueAsNumber: true })}
-                      className={cn(errors.chargeAmount && "border-red-500!")}
+                      className={cn(isPrefilled("chargeAmount") && PREFILLED, errors.chargeAmount && "border-red-500!")}
                     />
                     <FieldError message={errors.chargeAmount?.message as string} />
                   </motion.div>
@@ -200,7 +201,7 @@ export function BillingStep() {
                       placeholder="0.00"
                       icon={<span className="text-muted-foreground text-xs font-semibold">£</span>}
                       {...register("chargeRate", { valueAsNumber: true })}
-                      className={cn(errors.chargeRate && "border-red-500!")}
+                      className={cn(isPrefilled("chargeRate") && PREFILLED, errors.chargeRate && "border-red-500!")}
                     />
                     <FieldError message={errors.chargeRate?.message as string} />
                   </motion.div>

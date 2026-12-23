@@ -1,4 +1,5 @@
 import { Check, ChevronDown, Users, X } from "lucide-react"
+import { PREFILLED } from "../prefilled"
 import { AnimatePresence, motion } from "framer-motion"
 import { Avatar, Input } from "@/components/ui"
 import { cn } from "@/lib/utils"
@@ -21,6 +22,7 @@ export function ScheduleStaffingStep() {
     recurring,
     setRecurring,
     scheduleMode,
+    isPrefilled,
   } = useCreateJob()
 
   const { hasFeature } = useCompanyPlan()
@@ -55,7 +57,7 @@ export function ScheduleStaffingStep() {
             type="number"
             min="1"
             {...register("requiredWorkers", { valueAsNumber: true })}
-            className={cn(errors.requiredWorkers && "border-red-500!")}
+            className={cn(isPrefilled("requiredWorkers") && PREFILLED, errors.requiredWorkers && "border-red-500!")}
           />
           <p className="text-[11px] text-muted-foreground mt-1">
             {selectedWorkers.length} of {requiredWorkers || 1} assigned

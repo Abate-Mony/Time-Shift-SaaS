@@ -11,6 +11,8 @@ import { clientSitesQuery } from "@/utils/sites"
 import { useCreateJob } from "../CreateJobContext"
 import { FieldError } from "../FieldError"
 import { Label } from "@/components/ui/label"
+import { PastJobCard } from "../PastJobCard"
+import { PREFILLED } from "../prefilled"
 
 const PRIORITIES = [
   { value: "low", label: "Low", className: "text-foreground" },
@@ -33,6 +35,7 @@ export function JobDetailsStep() {
     selectedSite,
     handleSiteSelect,
     lockedFromQuote,
+    isPrefilled,
   } = useCreateJob()
 
   const { register, setValue, watch, formState: { errors } } = form
@@ -54,30 +57,14 @@ export function JobDetailsStep() {
 
   return (
     <div className="flex flex-col gap-5 min-w-0">
-      {/* Job details */}
+      {/* Client & location — first, so a past job here can fill in the rest */}
       <div className="bg-card rounded-xl border border-[var(--border)] p-6 min-w-0">
-        <h2 className="text-sm font-semibold text-foreground mb-4">Job details</h2>
+        <h2 className="text-sm font-semibold text-foreground mb-1">Client &amp; location</h2>
+        <p className="text-xs text-muted-foreground mb-4">
+          Use a site for places your team visits repeatedly. Use a one-off location for ad-hoc work.
+        </p>
 
         <div className="flex flex-col gap-4 min-w-0">
-          <div className="min-w-0">
-            <Input
-              label="Job name"
-              placeholder="e.g. Canary Wharf Security — Night Shift"
-              {...register("title")}
-              className={cn(errors.title && "border-red-500!")}
-            />
-            <FieldError message={errors.title?.message as string} />
-          </div>
-
-          <div className="min-w-0">
-            <Textarea
-              {...register("description")}
-              placeholder="Brief description of the work required..."
-              className={cn(errors.description && "border-red-500!")}
-            />
-            <FieldError message={errors.description?.message as string} />
-          </div>
-
           <div className="min-w-0">
             {lockedFromQuote ? (
               <div>
@@ -108,52 +95,6 @@ export function JobDetailsStep() {
           </div>
 
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-              Priority
-            </p>
-            <div className="flex flex-wrap gap-2 min-w-0">
-              {PRIORITIES.map(item => (
-                <Label
-                  key={item.value}
-                  className={cn(
-                    "shrink-0 flex items-center gap-2 px-3 py-2 rounded-xl border-2 cursor-pointer transition-all",
-                    priority === item.value
-                      ? "border-[var(--primary)] bg-[var(--primary)]/[0.03]"
-                      : "border-[var(--border)] hover:border-slate-300"
-                  )}
-                >
-                  <Input
-                    type="radio"
-                    name="priority"
-                    className="sr-only"
-                    value={item.value}
-                    checked={priority === item.value}
-                    onChange={() => setValue("priority", item.value, { shouldValidate: true })}
-                  />
-                  <span
-                    className={cn(
-                      "w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors",
-                      priority === item.value ? "border-[var(--primary)] bg-[var(--primary)]" : "border-slate-300"
-                    )}
-                  >
-                    {priority === item.value && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                  </span>
-                  <span className={cn("text-sm font-medium", item.className)}>{item.label}</span>
-                </Label>
-              ))}
-            </div>
-            <FieldError message={errors.priority?.message as string} />
-          </div>
-        </div>
-      </div>
-
-      {/* Location */}
-      <div className="bg-card rounded-xl border border-[var(--border)] p-6 min-w-0">
-        <h2 className="text-sm font-semibold text-foreground mb-1">Location</h2>
-        <p className="text-xs text-muted-foreground mb-4">
-          Use a site for places your team visits repeatedly. Use a one-off location for ad-hoc work.
-        </p>
-
         {lockedFromQuote && selectedSite ? (
           <div>
             <div className="p-3.5 border border-[var(--border)] rounded-xl bg-muted/40">
@@ -258,6 +199,74 @@ export function JobDetailsStep() {
         )}
           </>
         )}
+          </div>
+        </div>
+
+        <PastJobCard />
+      </div>
+
+      {/* Job details */}
+      <div className="bg-card rounded-xl border border-[var(--border)] p-6 min-w-0">
+        <h2 className="text-sm font-semibold text-foreground mb-4">Job details</h2>
+
+        <div className="flex flex-col gap-4 min-w-0">
+          <div className="min-w-0">
+            <Input
+              label="Job name"
+              placeholder="e.g. Canary Wharf Security — Night Shift"
+              {...register("title")}
+              className={cn(isPrefilled("title") && PREFILLED, errors.title && "border-red-500!")}
+            />
+            <FieldError message={errors.title?.message as string} />
+          </div>
+
+          <div className="min-w-0">
+            <Textarea
+              {...register("description")}
+              placeholder="Brief description of the work required..."
+              className={cn(isPrefilled("description") && PREFILLED, errors.description && "border-red-500!")}
+            />
+            <FieldError message={errors.description?.message as string} />
+          </div>
+
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+              Priority
+            </p>
+            <div className="flex flex-wrap gap-2 min-w-0">
+              {PRIORITIES.map(item => (
+                <Label
+                  key={item.value}
+                  className={cn(
+                    "shrink-0 flex items-center gap-2 px-3 py-2 rounded-xl border-2 cursor-pointer transition-all",
+                    priority === item.value
+                      ? "border-[var(--primary)] bg-[var(--primary)]/[0.03]"
+                      : "border-[var(--border)] hover:border-slate-300"
+                  )}
+                >
+                  <Input
+                    type="radio"
+                    name="priority"
+                    className="sr-only"
+                    value={item.value}
+                    checked={priority === item.value}
+                    onChange={() => setValue("priority", item.value, { shouldValidate: true })}
+                  />
+                  <span
+                    className={cn(
+                      "w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors",
+                      priority === item.value ? "border-[var(--primary)] bg-[var(--primary)]" : "border-slate-300"
+                    )}
+                  >
+                    {priority === item.value && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                  </span>
+                  <span className={cn("text-sm font-medium", item.className)}>{item.label}</span>
+                </Label>
+              ))}
+            </div>
+            <FieldError message={errors.priority?.message as string} />
+          </div>
+        </div>
       </div>
 
     </div>

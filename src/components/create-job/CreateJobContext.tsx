@@ -2,6 +2,7 @@ import { createContext, useContext } from "react"
 import type { UseFormReturn } from "react-hook-form"
 import type { RecurringState } from "@/components/RecurringJobSection"
 import type { ComboboxClient } from "@/components/client/ClientCombobox"
+import type { PastJob } from "@/utils/pastJobs"
 import type { ComboboxSite } from "@/components/site/SiteCombobox"
 import type { CreateJobForm, User } from "@/utils/types"
 
@@ -71,6 +72,22 @@ export interface CreateJobContextValue {
   // everything else normally. It's purely for the banner + the hidden
   // bookingRequestId field the backend uses to mark the request approved.
   lockedFromBookingRequest: { requestId: string; service: string } | null
+
+  // ── "You've done a job here before" (PastJobCard) ──
+  /** Kinds of job previously done for this client/location, most frequent first */
+  pastJobs: PastJob[]
+  /** True when the card should be offered (client + location chosen, nothing else filled the form) */
+  pastJobsOffered: boolean
+  /** Set once the manager chose "Use these details" — drives the green note and the Review line */
+  pastFill: { title: string; lastDate: string } | null
+  applyPastJob: (p: PastJob) => void
+  undoPastJob: () => void
+  /** "No thanks" was clicked for the current client + location */
+  pastDismissed: boolean
+  dismissPastJobs: () => void
+  reopenPastJobs: () => void
+  /** Whether a field still holds the value filled in from a past job (shown highlighted) */
+  isPrefilled: (name: string) => boolean
 
   generateInvoice: boolean
   setGenerateInvoice: (on: boolean) => void
