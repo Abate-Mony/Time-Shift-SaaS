@@ -931,6 +931,13 @@ export function CreateJob() {
     setValue("workers", next as any, { shouldValidate: true })
   }
 
+  const addSuggestedWorkers = (recommended: SelectedWorker[]) => {
+    const existingEmails = new Set(selectedWorkers.map(w => w.email))
+    const next = [...selectedWorkers, ...recommended.filter(w => !existingEmails.has(w.email))]
+    setSelectedWorkers(next)
+    setValue("workers", next as any, { shouldValidate: true })
+  }
+
   /** Fills what's still untouched from a past job. Never the date, never per-day tasks. */
   const applyPastJob = (p: PastJob) => {
     const values: Record<string, unknown> = {
@@ -1014,6 +1021,7 @@ export function CreateJob() {
     users,
     selectedWorkers,
     toggleWorker,
+    addSuggestedWorkers,
     workerPayRates,
     setWorkerPayRate,
     workerOpen,

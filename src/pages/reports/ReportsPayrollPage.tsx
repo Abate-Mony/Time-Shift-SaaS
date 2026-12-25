@@ -1,12 +1,14 @@
 import dayjs from 'dayjs'
 import { useQuery } from '@tanstack/react-query'
-import { Download } from 'lucide-react'
+import { Download, TriangleAlert } from 'lucide-react'
 import { Card, Avatar } from '@/components/ui'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableSkeleton } from '@/components/ui/skeleton-parts'
 import { useReportsContext } from '@/layouts/ReportLayout'
 import { reportsPayrollQuery } from '@/utils/reports'
+import { Link } from 'react-router'
+import { moneyLabel, hoursLabel } from '@/utils/workforcePlanning'
 
 function ReportsPayrollSkeleton() {
   return (
@@ -34,17 +36,46 @@ export function ReportsPayrollPage() {
   if (isPending) return <ReportsPayrollSkeleton />
   if (isError) return <p className="text-sm text-red-500">Failed to load the payroll report.</p>
 
+  const comparison = data.labourCost
+  const pending = comparison?.pendingOvertimeCount ?? 0
+  const money = (value: number) => moneyLabel(value, data.currency ?? "GBP")
+  const exportPayroll = () => {
+    if (pending && !window.confirm(`${pending} overtime reviews are still pending for this period. Export provisional payroll anyway?`)) return
+    const rows = [["Worker", "Email", "Payable hours", "Regular rate", "Approved overtime hours", "Total pay", "Currency"],
+      ...data.workers.map(w => [w.fullname, w.email, String(w.hours), String(w.rate), String(w.overtimeHours), String(w.totalPay), data.currency ?? "GBP"])]
+    const csv = rows.map(r => r.map(c => '"' + (/^[=+@-]/.test(c) ? "'" + c : c).replace(/"/g, '""') + '"').join(",")).join("\n")
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }))
+    const a = document.createElement("a"); a.href = url; a.download = `payroll-${dateRange.start}-${pending ? "provisional" : "report"}.csv`; a.click(); URL.revokeObjectURL(url)
+  }
   return (
     <div className="flex flex-col gap-4">
+      {pending > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex flex-wrap items-center gap-3 text-amber-900">
+        <TriangleAlert size={19} className="shrink-0"/>
+        <div className="flex-1"><p className="text-sm font-semibold">{pending} unresolved overtime {pending === 1 ? "review" : "reviews"} in this period</p><p className="text-xs">Payroll is provisional until these shifts are reviewed.</p></div>
+        <Link to="/approvals?tab=overtime" className="text-sm font-semibold underline underline-offset-2">Review overtime</Link>
+      </div>}
+      {comparison && <Card className="p-4 sm:p-5 space-y-3">
+        <div><h2 className="text-base font-semibold">Scheduled vs recorded labour cost</h2><p className="text-xs text-muted-foreground">Scheduled estimates cover assigned workers, including pending assignments. Variance compares completed shifts only; excludes employer taxes and overheads.</p></div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            ["Scheduled cost", money(comparison.plannedCost), `${hoursLabel(comparison.scheduledHours)} scheduled`],
+            ["Completed shift budget", money(comparison.plannedCompletedCost), `${hoursLabel(comparison.completedScheduledHours)} scheduled`],
+            ["Recorded payroll cost", money(comparison.payableCost), `${hoursLabel(comparison.workedHours)} clocked`],
+            ["Cost variance", `${comparison.variance > 0 ? "+" : ""}${money(comparison.variance)}`, comparison.variance > 0 ? "Above budget" : comparison.variance < 0 ? "Below budget" : "On budget"],
+          ].map(([label,value,sub]) => <div key={label} className="rounded-lg border border-border p-3">
+            <p className="text-xs text-muted-foreground">{label}</p><p className="text-lg font-semibold tabular-nums mt-1">{value}</p><p className="text-xs text-muted-foreground">{sub}</p>
+          </div>)}
+        </div>
+      </Card>}
       <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex items-center gap-3">
         <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center">
           <Download size={14} className="text-blue-600" />
         </div>
         <div>
-          <p className="text-sm font-semibold text-blue-900">Payroll ready for {monthLabel}</p>
-          <p className="text-xs text-blue-700">{data.workers.length} workers · Total payout: £{data.totalPayout.toLocaleString()}</p>
+          <p className="text-sm font-semibold text-blue-900">{pending ? "Provisional payroll" : "Payroll report"} for {monthLabel}</p>
+          <p className="text-xs text-blue-700">{data.workers.length} workers · Total payout: {money(data.totalPayout)}</p>
         </div>
-        <Button size="sm" className="ml-auto">Download Payroll</Button>
+        <Button size="sm" className="ml-auto" disabled={!data.workers.length} onClick={exportPayroll}>Download Payroll</Button>
       </div>
 
       <Card>
@@ -66,15 +97,15 @@ export function ReportsPayrollPage() {
                 </div>
               </div>
               <p className="text-sm text-foreground font-mono">{w.hours}h</p>
-              <p className="text-sm text-foreground font-mono">£{w.rate.toFixed(2)}/hr</p>
+              <p className="text-sm text-foreground font-mono">{money(w.rate)}/hr</p>
               <p className="text-sm text-foreground font-mono">{w.overtimeHours}h</p>
-              <p className="text-sm font-semibold text-foreground">£{w.totalPay.toLocaleString()}</p>
+              <p className="text-sm font-semibold text-foreground">{money(w.totalPay)}</p>
             </div>
           ))
         )}
         <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr] gap-4 px-5 py-4 bg-muted/60">
           <p className="text-sm font-semibold text-foreground col-span-4">Total Payroll</p>
-          <p className="text-base font-bold text-foreground">£{data.totalPayout.toLocaleString()}</p>
+          <p className="text-base font-bold text-foreground">{money(data.totalPayout)}</p>
         </div>
       </Card>
     </div>

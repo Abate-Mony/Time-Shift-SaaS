@@ -1,218 +1,92 @@
 import { Avatar, Input } from "@/components/ui"
-import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { updateJobWorkers } from "@/utils/api-request-functions"
-import customFetch from "@/utils/customFetch"
-import type { CreateJobForm, User } from "@/utils/types"
+import { addJobWorkers } from "@/utils/api-request-functions"
+import type { CreateJobForm } from "@/utils/types"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Check, Loader2, Search, Users } from "lucide-react"
-import { useMemo, useState } from "react"
+import { Check, Loader2, Search, Users, Sparkles } from "lucide-react"
+import { useState } from "react"
+import { jobWorkforceQuery, moneyLabel, type PlanningWorker } from "@/utils/workforcePlanning"
+import { PlanningHours } from "@/components/PlanningHours"
 
 type AssignedWorker = CreateJobForm["workers"][number]
 
-type WorkerAvailability = {
-    status: "available" | "partial" | "unavailable" | "unset"
-    reason: string | null
-}
-
-const AVAILABILITY_TAG: Partial<Record<WorkerAvailability["status"], { label: string; className: string }>> = {
-    unavailable: { label: "Unavailable", className: "bg-rose-50 text-rose-600" },
-    partial: { label: "Partly available", className: "bg-amber-50 text-amber-700" },
-}
-
-export default function AssignWorkersModal({
-    jobId,
-    assignedWorkers,
-    open,
-    onOpenChange,
-}: {
-    jobId: string
-    assignedWorkers: AssignedWorker[]
-    open: boolean
-    onOpenChange: (open: boolean) => void
+export default function AssignWorkersModal({ jobId, assignedWorkers, open, onOpenChange }: {
+    jobId: string; assignedWorkers: AssignedWorker[]; open: boolean; onOpenChange: (open: boolean) => void
 }) {
     const [search, setSearch] = useState("")
-    const [selected, setSelected] = useState<AssignedWorker[]>([])
-
-    const { data, isLoading } = useQuery({
-        queryKey: ["all-workers"],
-        queryFn: async () => {
-            const { data } = await customFetch.get<{ users: User[] }>("/users/users")
-            return data
-        },
-        enabled: open,
-    })
-
-    // Advisory only — flags workers whose weekly availability or time off
-    // clashes with this shift. Never blocks selecting them.
-    const { data: availability } = useQuery({
-        queryKey: ["job-availability", jobId],
-        queryFn: async () => {
-            const { data } = await customFetch.get<{ availability: Record<string, WorkerAvailability> }>(
-                `/availability/jobs/${jobId}`
-            )
-            return data.availability
-        },
-        enabled: open,
-    })
-
-    const assignedEmails = useMemo(
-        () => new Set(assignedWorkers.map(w => w.email)),
-        [assignedWorkers]
-    )
-
-    const allWorkers = data?.users ?? []
-    // Shown, not filtered out — already-assigned workers stay visible in the
-    // list (disabled) so a manager can see who's already on the job, rather
-    // than them silently disappearing.
-    const visibleWorkers = allWorkers.filter(u =>
-        search.trim() === "" || u.fullname.toLowerCase().includes(search.trim().toLowerCase())
-    ).filter(u=>u.role=="worker")
-
-    const toggleWorker = (worker: User) => {
-        if (assignedEmails.has(worker.email)) return
-        setSelected(current =>
-            current.some(w => w.email === worker.email)
-                ? current.filter(w => w.email !== worker.email)
-                : [...current, {
-                    worker: worker._id,
-                    fullname: worker.fullname,
-                    email: worker.email,
-                    phone: worker.phone ?? "",
-                    // Remaining AssignedWorker fields (status, job, createdBy, ...)
-                    // are zod-defaulted server-side on save — not this component's
-                    // job to guess at.
-                } as AssignedWorker]
-        )
+    const [selected, setSelected] = useState<string[]>([])
+    const [automatic, setAutomatic] = useState(false)
+    const { data: plan, isPending, isError, refetch, isFetching } = useQuery({ ...jobWorkforceQuery(jobId), enabled: open })
+    const existing = new Set(assignedWorkers.filter(w => !["declined", "cancelled"].includes(w.status ?? "")).map(w => w.email))
+    const isAssigned = (w: PlanningWorker) => w.assigned || existing.has(w.email)
+    const all = plan?.workers ?? []
+    const visibleWorkers = all.filter(w => `${w.fullname} ${w.email}`.toLowerCase().includes(search.trim().toLowerCase()))
+    const chosen = all.filter(w => selected.includes(w.workerId) && !isAssigned(w))
+    const suggested = all.filter(w => plan?.suggestedWorkerIds.includes(w.workerId) && !isAssigned(w))
+    const warning = chosen.some(w => w.conflict || w.availability === "partial" || w.availability === "unavailable" || w.weeks.some(week => week.overTarget))
+    const reset = () => { setSelected([]); setSearch(""); setAutomatic(false) }
+    const close = (next: boolean) => { if (!next) reset(); onOpenChange(next) }
+    const toggle = (w: PlanningWorker) => {
+        if (isAssigned(w)) return
+        setAutomatic(false)
+        setSelected(ids => ids.includes(w.workerId) ? ids.filter(id => id !== w.workerId) : [...ids, w.workerId])
     }
-
-    const addWorkersMutation = useMutation({
-        mutationFn: () =>
-            updateJobWorkers(
-                jobId,
-                [...assignedWorkers, ...selected],
-                `${selected.length} worker${selected.length > 1 ? "s" : ""} added`
-            ),
-        onSuccess: (didSucceed) => {
-            // updateJobWorkers already toasted either way — this just decides
-            // whether to close/reset on success.
-            if (!didSucceed) return
-            setSelected([])
-            setSearch("")
-            onOpenChange(false)
+    const allocation = useMutation({
+        mutationFn: () => addJobWorkers(jobId, chosen.map(w => ({email: w.email})), automatic),
+        onSuccess: ok => {
+            if (ok) close(false)
+            else { if (automatic) setSelected([]); setAutomatic(false); void refetch() }
         },
     })
-
-    const handleOpenChange = (next: boolean) => {
-        if (!next) {
-            setSelected([])
-            setSearch("")
-        }
-        onOpenChange(next)
-    }
-
-    return (
-        <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogContent className="max-w-md flex flex-col gap-4">
-                <DialogHeader>
-                    <DialogTitle>Add Workers</DialogTitle>
-                </DialogHeader>
-
-                <div className="relative">
-                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Search workers..."
-                        className="pl-9 h-9"
-                    />
+    return <Dialog open={open} onOpenChange={close}>
+        <DialogContent className="max-w-lg flex flex-col gap-4">
+            <DialogHeader><DialogTitle>Add workers</DialogTitle></DialogHeader>
+            {plan && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-3">
+                <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold">{plan.openSlots} open {plan.openSlots === 1 ? "slot" : "slots"}</p>
+                    <p className="text-xs text-muted-foreground">{suggested.length} suitable for auto-fill{plan.estimatedShiftCost != null ? ` · ${moneyLabel(plan.estimatedShiftCost, plan.currency)} estimated per worker` : ""}</p>
                 </div>
-
-                <div className="max-h-80 overflow-y-auto border border-[var(--border)] rounded-xl">
-                    {isLoading ? (
-                        <div className="flex items-center justify-center py-10">
-                            <Loader2 size={18} className="animate-spin text-muted-foreground" />
+                <Button type="button" variant="outline" size="sm" disabled={!suggested.length || isFetching || allocation.isPending} onClick={() => {
+                    setSelected(suggested.map(w => w.workerId)); setAutomatic(true)
+                }}><Sparkles size={14}/> Auto-fill open slots</Button>
+            </div>}
+            {automatic && <p className="text-xs text-muted-foreground">Recommended workers selected. Review and confirm below; normal assignment and auto-accept settings still apply.</p>}
+            {plan && !suggested.length && plan.openSlots > 0 && <p className="text-xs text-muted-foreground">Auto-fill requires explicit availability, no overlapping shifts and enough target hours. You can still select workers manually.</p>}
+            <div className="relative">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
+                <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search workers..." className="pl-9 h-9"/>
+            </div>
+            <div className="max-h-[45vh] overflow-y-auto border border-border rounded-xl">
+                {isPending ? <div className="py-10 flex justify-center"><Loader2 size={18} className="animate-spin"/></div>
+                : isError || !plan?.workers ? <div className="py-6 text-center space-y-2"><p className="text-sm text-muted-foreground">Could not load worker planning.</p><Button size="sm" variant="outline" onClick={() => refetch()}>Retry</Button></div>
+                : !visibleWorkers.length ? <div className="py-10 text-center text-xs text-muted-foreground"><Users size={18} className="mx-auto mb-2"/>No workers found</div>
+                : visibleWorkers.map((w,i) => {
+                    const assigned = isAssigned(w)
+                    const checked = selected.includes(w.workerId) || assigned
+                    return <button type="button" key={w.workerId} disabled={assigned || allocation.isPending} onClick={() => toggle(w)}
+                        className={cn("w-full flex items-start gap-3 px-4 py-3 text-left border-b border-border last:border-0", assigned ? "opacity-60 cursor-not-allowed" : "hover:bg-muted", checked && !assigned && "bg-blue-50/40")}>
+                        <Avatar initials={w.fullname.slice(0,2)} size="sm" index={i} src={w.profilePhoto?.url}/>
+                        <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-sm font-medium">{w.fullname}</p>
+                                {assigned ? <span className="text-[10px] text-muted-foreground">Already assigned</span>
+                                : plan.suggestedWorkerIds.includes(w.workerId) && <span className="rounded-full bg-emerald-100 text-emerald-800 px-1.5 py-0.5 text-[10px] font-semibold">Recommended</span>}
+                            </div>
+                            <PlanningHours worker={w}/>
                         </div>
-                    ) : visibleWorkers.length === 0 ? (
-                        <div className="py-10 text-center">
-                            <Users size={18} className="text-slate-300 mx-auto mb-2" />
-                            <p className="text-xs text-muted-foreground">
-                                {allWorkers.length > 0 ? "No workers match your search" : "No workers found"}
-                            </p>
-                        </div>
-                    ) : (
-                        visibleWorkers.map((w, i) => {
-                            const isAssigned = assignedEmails.has(w.email)
-                            const isSelected = selected.some(sw => sw.email === w.email)
-                            const avail = availability?.[w._id]
-                            const tag = !isAssigned && avail ? AVAILABILITY_TAG[avail.status] : undefined
-                            return (
-                                <button
-                                    disabled={isAssigned}
-                                    type="button"
-                                    key={w._id}
-                                    onClick={() => toggleWorker(w)}
-                                    className={cn(
-                                        "w-full flex items-center gap-3 px-4 py-3 transition-colors border-b border-[var(--border)] last:border-0",
-                                        isAssigned ? "opacity-50 cursor-not-allowed" : "hover:bg-muted",
-                                        isSelected && "bg-blue-50/40"
-                                    )}
-                                >
-                                    <Avatar initials={w.fullname.slice(0, 2)} size="sm" index={i} src={w.profilePhoto?.url} />
-                                    <div className="flex-1 text-left min-w-0">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                            <p className="text-sm font-medium text-foreground truncate">{w.fullname}</p>
-                                            {tag && (
-                                                <span className={cn("shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold", tag.className)}>
-                                                    {tag.label}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <p className="text-xs text-muted-foreground truncate">
-                                            {isAssigned ? "Already assigned" : tag && avail?.reason ? avail.reason : w.role}
-                                        </p>
-                                    </div>
-                                    <div className={cn(
-                                        "w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all shrink-0",
-                                        isSelected || isAssigned ? "bg-[var(--primary)] border-[var(--primary)]" : "border-slate-300"
-                                    )}>
-                                        {(isSelected || isAssigned) && <Check size={11} className="text-white" />}
-                                    </div>
-                                </button>
-                            )
-                        })
-                    )}
-                </div>
-
-                <DialogFooter>
-                    <button
-                        type="button"
-                        onClick={() => addWorkersMutation.mutate()}
-                        disabled={selected.length === 0 || addWorkersMutation.isPending}
-                        className={cn(
-                            "w-full h-11 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 disabled:cursor-not-allowed",
-                            selected.length > 0
-                                ? "bg-[var(--primary)] text-white hover:bg-primary/90 shadow-sm shadow-[var(--primary)]/25"
-                                : "bg-muted text-muted-foreground"
-                        )}
-                    >
-                        {addWorkersMutation.isPending ? (
-                            <Loader2 size={14} className="animate-spin" />
-                        ) : (
-                            <Check size={14} />
-                        )}
-                        {selected.length > 0
-                            ? `Add ${selected.length} Worker${selected.length > 1 ? "s" : ""}`
-                            : "Select workers to add"}
+                        <div className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5", checked ? "bg-primary border-primary" : "border-slate-300")}>{checked && <Check size={11} className="text-white"/>}</div>
                     </button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    )
+                })}
+            </div>
+            {warning && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Some selections exceed the weekly target or have scheduling/availability warnings. Review them before confirming.</p>}
+            <DialogFooter>
+                <Button className="w-full" disabled={!chosen.length || allocation.isPending || isFetching} onClick={() => allocation.mutate()}>
+                    {allocation.isPending ? <Loader2 size={14} className="animate-spin"/> : <Check size={14}/>}
+                    {chosen.length ? `Confirm ${chosen.length} worker${chosen.length === 1 ? "" : "s"}` : "Select workers to add"}
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
 }

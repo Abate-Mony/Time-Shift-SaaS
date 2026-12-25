@@ -42,6 +42,7 @@ export interface InvitationListItem {
   expiresAt: string
   createdAt: string
   invitedBy?: { _id: string; fullname: string }
+  weeklyHoursTarget?: number | null
 }
 
 // A member row (real account) and an invitation row (pending, not yet an
