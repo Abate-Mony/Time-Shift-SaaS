@@ -45,7 +45,7 @@ import PublicQuotePage from "@/pages/PublicQuotePage";
 import { MaintenancePage } from "@/pages/MaintenancePage";
 import { createBrowserRouter, Navigate } from "react-router";
 import DashboardLayout from "../layouts/dashboardlayout";
-import { Calendar, calendarLoader, ClentBillingPage, ClientDetail, clientDetailLoader, ClientDetailsaJobsPage, ClientDetailsContactsPage, ClientDetailsOverviewPage, ClientDetailsSitesPage, ClientDetailsQuotesPage, ClientDetailsInvoicesPage, ClientDetailsPortalAccessPage, Requests, requestsLoader, RequestDetail, requestDetailLoader, Clients, clientsLoader, clockLoader, CreateClientPage, CreateInvoicePage, createInvoiceLoader, CreateJob, createjobAction, CreateQuote, createQuoteLoader, CreateSitePage, createSitePageLoader, DataAssistant, Dashboard, dashboardLoader, EarningsScreen, OvertimeScreen, DownloadTimesheetScreen, EditJob, editJobAction, HelpArticlePage, HelpArticleScreen, HelpCentre, HelpCentreScreen, InvoiceDetail, invoiceDetailLoader, InvoiceForm, invoiceFormLoader, Invoices, invoicesLoader, JobDetail, Jobs, jobsLoader, Leads, leadsLoader, LeadDetail, leadDetailLoader, loginAction, openShiftsLoader, ProfileScreen, Quotes, quotesLoader, RecurringJobDetail, recurringJobDetailLoader, RecurringJobs, recurringJobsLoader, Settings, settingsLoader, signupAction, singleJobLoader, singleWorkerJobLoader, SiteDetailPage, siteDetailLoader, Sites, sitesLoader, SuspendedAccountPage, Team, teamLoader, TimeOffRequestsPage, timeOffRequestsLoader, workerLoader, WorkerProfile, workerProfileLoader, workerStatsLoader, TeamMemberProfile, teamMemberProfileLoader, Workers, workersLoader, CheckOutSettings, ChangePlanSettings, Notifications, TeamsCreatepage, teamsCreateLoader, WorkerDocumentsScreen, WorkerTimeOffScreen, WorkHubScreen, ContactManagerScreen, TeamDirectoryScreen, WorkLocationsScreen } from "../pages";
+import { Calendar, calendarLoader, ClentBillingPage, ClientDetail, clientDetailLoader, ClientDetailsaJobsPage, ClientDetailsContactsPage, ClientDetailsOverviewPage, ClientDetailsSitesPage, ClientDetailsQuotesPage, ClientDetailsInvoicesPage, ClientDetailsPortalAccessPage, Requests, requestsLoader, RequestDetail, requestDetailLoader, Clients, clientsLoader, clockLoader, CreateClientPage, CreateInvoicePage, createInvoiceLoader, CreateJob, createjobAction, CreateQuote, createQuoteLoader, CreateSitePage, createSitePageLoader, DataAssistant, Dashboard, dashboardLoader, EarningsScreen, OvertimeScreen, DownloadTimesheetScreen, EditJob, editJobAction, HelpArticlePage, HelpArticleScreen, HelpCentre, HelpCentreScreen, InvoiceDetail, invoiceDetailLoader, InvoiceForm, invoiceFormLoader, Invoices, invoicesLoader, JobDetail, Jobs, jobsLoader, Leads, leadsLoader, LeadDetail, leadDetailLoader, loginAction, openShiftsLoader, ProfileScreen, Quotes, quotesLoader, RecurringJobDetail, recurringJobDetailLoader, RecurringJobs, recurringJobsLoader, Settings, settingsLoader, signupAction, singleJobLoader, singleWorkerJobLoader, SiteDetailPage, siteDetailLoader, Sites, sitesLoader, SuspendedAccountPage, Team, teamLoader, TimeOffRequestsPage, timeOffRequestsLoader, workerLoader, WorkerProfile, workerProfileLoader, workerStatsLoader, TeamMemberProfile, teamMemberProfileLoader, Approvals, approvalsLoader, Workers, workersLoader, CheckOutSettings, ChangePlanSettings, Notifications, TeamsCreatepage, teamsCreateLoader, WorkerDocumentsScreen, WorkerTimeOffScreen, WorkHubScreen, ContactManagerScreen, TeamDirectoryScreen, WorkLocationsScreen } from "../pages";
 
 export const router = createBrowserRouter([
     {
@@ -207,6 +207,12 @@ export const router = createBrowserRouter([
                         path: "time-off",
                         element: <TimeOffRequestsPage />,
                         loader: timeOffRequestsLoader(queryClient),
+                        errorElement: <ErrorElement />,
+                    }, {
+                        // Overtime, missed clock-ins, time off and job changes in one inbox
+                        path: "approvals",
+                        element: <Approvals />,
+                        loader: approvalsLoader(queryClient),
                         errorElement: <ErrorElement />,
                     }, {
                         path: "requests",

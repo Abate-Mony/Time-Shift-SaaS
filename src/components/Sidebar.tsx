@@ -8,6 +8,7 @@ import { getInitials } from '@/utils/getInitials'
 import { logoutUser } from '@/utils/logout'
 import { bookingRequestsQuery } from '@/utils/bookingRequests'
 import { jobChangeRequestsQuery } from '@/utils/jobChangeRequests'
+import { approvalsSummaryQuery } from '@/utils/approvals'
 import {
   BarChart3,
   Bell,
@@ -30,7 +31,8 @@ import {
   Sparkles,
   SquareUser,
   Users,
-  Zap
+  Zap,
+  ClipboardCheck,
 } from 'lucide-react'
 import { Avatar } from './ui'
 import CustomNavLink from './ui/link'
@@ -55,6 +57,7 @@ const navGroups: { label: string | null; items: { id: string; label: string; ico
       { id: 'calendar', label: 'Calendar', icon: Calendar },
       { id: 'sites', label: 'Sites', icon: MapPin },
       { id: 'requests', label: 'Requests', icon: CalendarCheck },
+      { id: 'approvals', label: 'Approvals', icon: ClipboardCheck },
     ],
   },
   {
@@ -142,7 +145,9 @@ export function Sidebar({ collapsed, onToggleSidebar, user }: SidebarProps) {
   const { data: pendingBookingRequests } = useQuery({ ...bookingRequestsQuery('pending'), refetchInterval: 60_000 })
   const { data: pendingJobChangeRequests } = useQuery({ ...jobChangeRequestsQuery('pending'), refetchInterval: 60_000 })
   const requestsPendingCount = (pendingBookingRequests?.length ?? 0) + (pendingJobChangeRequests?.length ?? 0)
-  const NAV_BADGES: Record<string, number> = { requests: requestsPendingCount }
+  // Everything waiting for a manager (overtime, missed clock-ins, time off, job changes)
+  const { data: approvalsSummary } = useQuery({ ...approvalsSummaryQuery(), refetchInterval: 60_000 })
+  const NAV_BADGES: Record<string, number> = { requests: requestsPendingCount, approvals: approvalsSummary?.total ?? 0 }
 
   const isGroupExpanded = (label: string) => expandedGroups[label] ?? true
   const toggleGroup = (label: string) => {
