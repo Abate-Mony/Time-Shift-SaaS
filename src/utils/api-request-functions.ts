@@ -1651,6 +1651,9 @@ export interface DashboardStatsResponse {
     attentionNeeded: { jobId: string; title: string } | null
     pendingOvertime: {
         count: number
+        /** Every pending shift grouped per worker, most first (newer backends) */
+        byWorker?: { workerId: string; workerName: string; shifts: number; overtimeMinutes: number }[]
+        totalMinutes?: number
         items: {
             assignmentId: string
             jobId?: string

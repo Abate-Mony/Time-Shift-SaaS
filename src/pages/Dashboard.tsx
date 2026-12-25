@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { minutesLabel } from '@/utils/approvals'
 import { AlertCircle, ArrowRight, Briefcase, CheckCircle2, Clock, Flag, MapPin, Timer, Users } from 'lucide-react'
 import { useNavigate, useOutletContext } from 'react-router'
 import { backLinkState } from '@/hooks/useBackLink'
@@ -124,29 +125,34 @@ export function Dashboard() {
       {/* Overtime review banner — company-wide, independent of whether the
           jobs those shifts belong to have already auto-completed (see
           maybeCompleteJob: overtimeStatus never gates job.status). */}
-      {stats.pendingOvertime.count > 0 && (
-        <div className="bg-rose-50 border border-rose-200 dark:bg-rose-500/10 dark:border-rose-500/25 rounded-xl px-4 py-3 mb-6">
-          <div className="flex items-center gap-3">
-            <Flag size={16} className="text-rose-600 dark:text-rose-400 shrink-0" />
-            <p className="text-sm text-rose-800 dark:text-rose-300 flex-1">
-              <span className="font-semibold">
-                {stats.pendingOvertime.count} worker{stats.pendingOvertime.count > 1 ? 's' : ''} need overtime review
-              </span> — clocked time ran past the scheduled shift and hasn't been approved, adjusted, or rejected yet.
+      {stats.pendingOvertime.count > 0 && (() => {
+        const po = stats.pendingOvertime
+        // Group per worker so it reads "Sam Carter (5) · Jordan Ellis (2)" —
+        // newer backends send byWorker for every pending shift; older ones
+        // only the top 5 items, grouped here as a fallback.
+        const byWorker = po.byWorker ?? Object.values(po.items.reduce<Record<string, { workerName: string; shifts: number; overtimeMinutes: number }>>((acc, i) => {
+          const k = i.workerName ?? 'Worker'
+          acc[k] ??= { workerName: k, shifts: 0, overtimeMinutes: 0 }
+          acc[k].shifts++
+          acc[k].overtimeMinutes += i.overtimeMinutes ?? 0
+          return acc
+        }, {}))
+        const total = po.totalMinutes ?? byWorker.reduce((s, w) => s + w.overtimeMinutes, 0)
+        return (
+          <div className="flex flex-wrap items-center gap-3 bg-amber-50 border border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/25 rounded-xl px-4 py-3 mb-6">
+            <Flag size={16} className="text-amber-600 dark:text-amber-400 shrink-0" />
+            <p className="text-sm text-amber-900 dark:text-amber-200 flex-1 min-w-0">
+              <span className="font-semibold">{po.count} shift{po.count === 1 ? '' : 's'} need{po.count === 1 ? 's' : ''} overtime review</span>
+              {byWorker.slice(0, 3).map(w => <span key={w.workerName}> · {w.workerName} ({w.shifts})</span>)}
+              {byWorker.length > 3 && <span> · +{byWorker.length - 3} more</span>}
+              {total > 0 && <span className="text-amber-700/80 dark:text-amber-300/70"> · +{minutesLabel(total)} in total</span>}
             </p>
+            <button onClick={() => onNavigate('/approvals?tab=overtime')} className="text-xs font-semibold text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 bg-card rounded-lg px-3 py-1.5 hover:bg-amber-100 dark:hover:bg-amber-500/15 transition-colors shrink-0">
+              Review all →
+            </button>
           </div>
-          <div className="flex flex-wrap gap-2 mt-2.5 ml-7">
-            {stats.pendingOvertime.items.map(item => (
-              <button
-                key={item.assignmentId}
-                onClick={() => item.jobId && onNavigate(`/jobs/${item.jobId}`)}
-                className="text-xs font-medium text-rose-700 dark:text-rose-400 bg-card border border-rose-200 dark:border-rose-500/25 rounded-full px-2.5 py-1 hover:bg-rose-100 dark:hover:bg-rose-500/15 transition-colors"
-              >
-                {item.workerName ?? 'Worker'} · {item.jobTitle ?? 'Job'}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+        )
+      })()}
 
       <div className="mb-6">
         <AIDashboardInsights />
