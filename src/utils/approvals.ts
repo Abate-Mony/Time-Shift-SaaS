@@ -11,6 +11,7 @@ export interface ApprovalsSummary {
     total: number
     overtime: {
         totalMinutes: number
+        overdueCount?: number
         byWorker: { workerId: string; workerName: string; shifts: number; overtimeMinutes: number }[]
     }
 }
@@ -26,6 +27,8 @@ export interface OvertimeItem {
     overtimeMinutes: number
     payRate: number
     decision: "pending" | "approved" | "adjusted" | "rejected" | null
+    ageHours?: number | null
+    overdue?: boolean
     hasOpenBreak: boolean
     reviewedBy: string | null
     reviewedAt: string | null

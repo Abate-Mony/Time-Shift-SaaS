@@ -488,7 +488,8 @@ export const changeWorkerJobStaus = async (
 
         toast.success(opts?.release ? "Shift released back to open shifts" : "Job updated successfully");
 
-        await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+        await queryClient.invalidateQueries({ queryKey: ["jobs"] })
+        await queryClient.invalidateQueries({ queryKey: ["workforce-planning"] });
         await queryClient.invalidateQueries({ queryKey: ["job", jobId] });
         await queryClient.invalidateQueries({ queryKey: ["worker-stats"] });
         if (opts?.release) {
@@ -674,7 +675,8 @@ export const claimOpenShift = async (jobId: string): Promise<boolean> => {
                 : "Shift picked up successfully"
         );
 
-        await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+        await queryClient.invalidateQueries({ queryKey: ["jobs"] })
+        await queryClient.invalidateQueries({ queryKey: ["workforce-planning"] });
         await queryClient.invalidateQueries({ queryKey: ["open-shifts"] });
         return true;
     } catch (err) {
@@ -1230,6 +1232,7 @@ export const updateJobWorkers = async (
 
         await queryClient.invalidateQueries({ queryKey: ["job", jobId] })
         await queryClient.invalidateQueries({ queryKey: ["jobs"] })
+        await queryClient.invalidateQueries({ queryKey: ["workforce-planning"] })
         return true
     } catch (err) {
         const message = isAxiosError(err)
@@ -1239,6 +1242,24 @@ export const updateJobWorkers = async (
                 : "Something went wrong.";
 
         toast.error(message)
+        return false
+    }
+}
+
+// Append-only confirmation; no stale client-side roster can unassign a colleague.
+export const addJobWorkers = async (jobId: string, workers: { email: string }[], automaticAllocation = false): Promise<boolean> => {
+    try {
+        await customFetch.patch(`/jobs/${jobId}/assign-workers`, { workers, automaticAllocation })
+        toast.success(`${workers.length} worker${workers.length === 1 ? "" : "s"} added`)
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["job", jobId] }),
+            queryClient.invalidateQueries({ queryKey: ["jobs"] }),
+            queryClient.invalidateQueries({ queryKey: ["workforce-planning"] }),
+            queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
+        ])
+        return true
+    } catch (err) {
+        toast.error(getApiErrorMessage(err))
         return false
     }
 }
@@ -1529,6 +1550,7 @@ export const setWorkerWeeklyHoursTarget = async (workerId: string, weeklyHoursTa
         await customFetch.patch(`/workers/${workerId}/weekly-hours-target`, { weeklyHoursTarget })
         await Promise.all([
             queryClient.invalidateQueries({ queryKey: ["worker-stats", workerId] }),
+            queryClient.invalidateQueries({ queryKey: ["workforce-planning"] }),
             queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
         ])
         toast.success("Weekly hours target updated")

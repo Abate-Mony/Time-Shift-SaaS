@@ -431,6 +431,7 @@ export function Settings() {
         onSuccess: (_res, _payload, _ctx) => {
             queryClient.invalidateQueries({ queryKey: ['company-settings'] })
             queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+            queryClient.invalidateQueries({ queryKey: ['workforce-planning'] })
             queryClient.invalidateQueries({ queryKey: ['worker-stats'] })
             queryClient.invalidateQueries({ queryKey: ['worker-dashboard-stats'] })
             toast.success('Settings saved')

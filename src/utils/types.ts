@@ -470,6 +470,7 @@ export type NotificationEvent =
   | "worker_checked_out"
   | "job_completed"
   | "geofence_warning"
+  | "overtime_review_reminder"
   | "timesheet_submitted"
   | "timesheet_approved"
   | "timesheet_rejected"

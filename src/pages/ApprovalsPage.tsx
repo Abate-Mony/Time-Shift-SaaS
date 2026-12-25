@@ -82,7 +82,9 @@ function OvertimeRow({ item, selected, onToggle, showHistory }: {
             </span>
             {/* Phones: one stacked block. md+: grid columns. */}
             <div className="md:contents">
-                <span className="text-sm font-semibold text-foreground">{dayjs(item.job.date).format('ddd D MMM')}</span>
+                <div><span className="text-sm font-semibold text-foreground">{dayjs(item.job.date).format('ddd D MMM')}</span>
+                    {pending && item.ageHours != null && <p className={cn("text-[10px]",item.overdue ? "text-red-700 font-semibold" : "text-muted-foreground")}>{item.overdue ? "Overdue · " : "Waiting "}{item.ageHours >= 24 ? `${Math.floor(item.ageHours / 24)}d ${item.ageHours % 24}h` : `${item.ageHours}h`}</p>}
+                </div>
                 <button onClick={() => navigate(`/jobs/${item.job._id}`)} className="block md:inline text-sm text-left text-foreground hover:underline truncate">{item.job.title}</button>
                 <span className="text-sm text-muted-foreground"><span className="md:hidden">Scheduled </span>{item.job.startTime}–{item.job.endTime}</span>
                 <span className="text-sm text-muted-foreground"><span className="md:hidden"> · clocked </span>{time(item.checkedInAt)}–{time(item.checkedOutAt)}</span>
@@ -127,12 +129,15 @@ function OvertimeRow({ item, selected, onToggle, showHistory }: {
 function OvertimeTab() {
     const [status, setStatus] = useState<OvertimeStatusFilter>('pending')
     const [month, setMonth] = useState(dayjs().format('YYYY-MM'))
+    const [overdueOnly, setOverdueOnly] = useState(false)
     const [groupByWorker, setGroupByWorker] = useState(true)
     const [selected, setSelected] = useState<Set<string>>(new Set())
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
     const [bulkBusy, setBulkBusy] = useState(false)
 
-    const { data: items = [], isPending } = useQuery(overtimeApprovalsQuery(status, status === 'pending' ? null : month))
+    const { data: allItems = [], isPending, isError, refetch } = useQuery({ ...overtimeApprovalsQuery(status, status === 'pending' ? null : month), refetchInterval: 60_000 })
+    const overdueCount = allItems.filter(i => i.overdue).length
+    const items = useMemo(() => status === 'pending' && overdueOnly ? allItems.filter(i => i.overdue) : allItems,[status,overdueOnly,allItems])
     const pendingItems = items.filter(i => i.decision === 'pending' && !i.hasOpenBreak)
     const selectedItems = pendingItems.filter(i => selected.has(i.assignmentId))
 
@@ -182,10 +187,10 @@ function OvertimeTab() {
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <div className="flex flex-wrap gap-2">
                     {STATUS_FILTERS.map(f => (
-                        <button key={f.id} onClick={() => { setStatus(f.id); setSelected(new Set()) }}
+                        <button key={f.id} onClick={() => { setStatus(f.id); setOverdueOnly(false); setSelected(new Set()) }}
                             className={cn('px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors',
                                 status === f.id ? 'bg-[var(--primary)] text-white border-[var(--primary)]' : 'bg-card border-[var(--border)] text-muted-foreground hover:text-foreground')}>
-                            {f.label}{f.id === 'pending' && status === 'pending' && items.length ? ` ${items.length}` : ''}
+                            {f.label}{f.id === 'pending' && status === 'pending' && allItems.length ? ` ${allItems.length}` : ''}
                         </button>
                     ))}
                 </div>
@@ -199,14 +204,19 @@ function OvertimeTab() {
                     <Button variant="outline" size="sm" onClick={exportCsv} disabled={!items.length}><Download size={13} /> Export</Button>
                 </div>
             </div>
-            {status === 'pending' && <p className="text-xs text-muted-foreground mb-3">Pending shows everything still waiting, whatever month it's from. Rejecting pays the scheduled time only.</p>}
+            {status === 'pending' && <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <p className="text-xs text-muted-foreground">Pending reviews never expire. Overdue after 72 hours.</p>
+                <button type="button" aria-pressed={overdueOnly} onClick={() => {setOverdueOnly(v=>!v);setSelected(new Set())}} className={cn('px-3 py-1.5 rounded-lg text-xs font-semibold border',overdueOnly ? 'bg-red-100 border-red-300 text-red-800' : 'bg-card border-border text-red-700')}>Overdue ({overdueCount})</button>
+            </div>}
 
             <Card className="overflow-hidden">
                 {isPending ? (
                     <p className="text-sm text-muted-foreground p-6">Loading…</p>
+                ) : isError ? (
+                    <div className="p-6 text-center text-sm text-muted-foreground">Unable to load overtime reviews. <Button size="sm" variant="outline" onClick={() => refetch()}>Retry</Button></div>
                 ) : items.length === 0 ? (
                     <div className="p-10 text-center">
-                        <p className="text-sm font-semibold text-foreground">{status === 'pending' ? 'No overtime waiting. All caught up.' : 'Nothing here for this month.'}</p>
+                        <p className="text-sm font-semibold text-foreground">{status === 'pending' ? overdueOnly ? 'No overdue reviews.' : 'No overtime waiting. All caught up.' : 'Nothing here for this month.'}</p>
                     </div>
                 ) : (
                     groups.map(g => {
@@ -356,7 +366,10 @@ export function Approvals() {
                 })}
             </div>
 
-            {tab === 'overtime' && <OvertimeTab />}
+            {tab === 'overtime' && <>
+                {!!summary?.overtime.overdueCount && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{summary.overtime.overdueCount} overtime {summary.overtime.overdueCount === 1 ? 'review is' : 'reviews are'} overdue. Prioritise these before preparing payroll.</div>}
+                <OvertimeTab />
+            </>}
             {tab === 'missed' && <MissedTab />}
             {tab === 'time-off' && <TimeOffTab />}
             {tab === 'job-changes' && <JobChangesTab />}
