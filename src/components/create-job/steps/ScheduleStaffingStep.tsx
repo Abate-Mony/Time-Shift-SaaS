@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Users, X } from "lucide-react"
+import { Check, ChevronDown, Users, X, Sparkles } from "lucide-react"
 import { PREFILLED } from "../prefilled"
 import { AnimatePresence, motion } from "framer-motion"
 import { Avatar, Input } from "@/components/ui"
@@ -10,6 +10,10 @@ import { useCreateJob } from "../CreateJobContext"
 import { FieldError } from "../FieldError"
 import { WhenSection } from "../WhenSection"
 import SearchComponent from "@/components/Search"
+import { useQuery } from "@tanstack/react-query"
+import { Button } from "@/components/ui/button"
+import { previewWorkforceQuery } from "@/utils/workforcePlanning"
+import { PlanningHours } from "@/components/PlanningHours"
 
 export function ScheduleStaffingStep() {
   const {
@@ -17,6 +21,8 @@ export function ScheduleStaffingStep() {
     users,
     selectedWorkers,
     toggleWorker,
+    addSuggestedWorkers,
+    selectedSite,
     workerOpen,
     setWorkerOpen,
     recurring,
@@ -37,6 +43,18 @@ export function ScheduleStaffingStep() {
   const openToClaims = watch("openToClaims") ?? false
   const requiresApproval = watch("requiresApproval") ?? true
   const autoAccept = watch("autoAccept") ?? false
+  const startTime = watch("startTime")
+  const endTime = watch("endTime")
+  const previewDate = typeof date === "string" ? date.slice(0,10) : ""
+  const validPreview = scheduleMode === "one" && /^\d{4}-\d{2}-\d{2}$/.test(previewDate) && !!startTime && !!endTime && startTime !== endTime
+  const { data: plan, isFetching, isError } = useQuery({
+    ...previewWorkforceQuery({ date: previewDate, startTime: startTime ?? "", endTime: endTime ?? "",
+      requiredWorkers: Math.max(1, Math.floor(Number(requiredWorkers) || 1)), payRate: Number(watch("payRate")) || 0, site: selectedSite?._id ?? null }),
+    enabled: (workerOpen || selectedWorkers.length > 0) && validPreview,
+  })
+  const recommendations = (plan?.workers ?? []).filter(w => plan?.suggestedWorkerIds.includes(w.workerId) && !selectedWorkers.some(s => s.email === w.email))
+    .slice(0, Math.max(0, Number(requiredWorkers) - selectedWorkers.length))
+  const selectedWarnings = plan?.workers.filter(w => selectedWorkers.some(s => s.email === w.email) && (w.conflict || w.availability === "partial" || w.availability === "unavailable" || w.weeks.some(week => week.overTarget))) ?? []
 
   return (
     <div className="flex flex-col gap-5 min-w-0">
@@ -97,6 +115,18 @@ export function ScheduleStaffingStep() {
             />
           </div>
         }
+        {workerOpen && validPreview && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-3">
+            <div className="text-xs text-muted-foreground">
+              {isFetching ? "Checking weekly capacity…" : isError ? "Workload preview unavailable." : `${recommendations.length} recommended for remaining slots`}
+            </div>
+            <Button type="button" variant="outline" size="sm" disabled={!recommendations.length || isFetching}
+              onClick={() => addSuggestedWorkers(recommendations.map(w => ({ worker: w.workerId, fullname: w.fullname, email: w.email, phone: w.phone ?? "" })))}>
+              <Sparkles size={14}/> Auto-fill open slots
+            </Button>
+          </div>
+        )}
+        {workerOpen && scheduleMode !== "one" && <p className="text-xs text-muted-foreground mt-2">Auto-fill is available for individual shifts. Review multi-day and recurring occurrences separately.</p>}
         {workerOpen && (
           <div className="mt-2 border border-[var(--border)] rounded-xl overflow-hidden min-w-0">
             {users.length === 0 && (
@@ -104,6 +134,7 @@ export function ScheduleStaffingStep() {
             )}
             {users.map((w, i) => {
               const selected = selectedWorkers.some(sw => sw.email === w.email)
+              const forecast = plan?.workers.find(p => p.workerId === w._id)
               return (
                 <button
                   type="button"
@@ -117,7 +148,7 @@ export function ScheduleStaffingStep() {
                   <Avatar initials={w.fullname.slice(0, 2)} size="sm" index={i} src={w.profilePhoto?.url} />
                   <div className="flex-1 text-left min-w-0">
                     <p className="text-sm font-medium text-foreground truncate">{w.fullname}</p>
-                    <p className="text-xs text-muted-foreground">{w.role}</p>
+                    {forecast ? <PlanningHours worker={forecast} /> : <p className="text-xs text-muted-foreground">{w.role}</p>}
                   </div>
                   <div
                     className={cn(
@@ -154,6 +185,8 @@ export function ScheduleStaffingStep() {
             ))}
           </div>
         )}
+
+        {selectedWarnings.length > 0 && <p className="text-xs text-amber-800 bg-amber-50 rounded-lg p-2 mt-3">{selectedWarnings.map(w => w.fullname).join(", ")}: review weekly hours, overlapping shifts or availability before publishing.</p>}
 
         {/* Supervisor */}
         <div className="mt-6 pt-5 border-t border-[var(--border)] min-w-0">
