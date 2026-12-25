@@ -439,6 +439,7 @@ export interface CompanySettings {
   overtimeThresholdMinutes: number;
   overtimeMultiplier: number;
   weeklyHoursTarget: number;
+  defaultWorkerWeeklyHours?: number;
   currency: Currency;
   defaultPayRate: number;
 

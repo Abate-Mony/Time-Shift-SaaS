@@ -1524,6 +1524,21 @@ export const liftRestriction = async (restrictionId: string, liftReason?: string
     }
 }
 
+export const setWorkerWeeklyHoursTarget = async (workerId: string, weeklyHoursTarget: number | null): Promise<boolean> => {
+    try {
+        await customFetch.patch(`/workers/${workerId}/weekly-hours-target`, { weeklyHoursTarget })
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["worker-stats", workerId] }),
+            queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
+        ])
+        toast.success("Weekly hours target updated")
+        return true
+    } catch (err) {
+        toast.error(getApiErrorMessage(err))
+        return false
+    }
+}
+
 export const setWorkerAutoAccept = async (workerId: string, autoAcceptAssignments: boolean): Promise<boolean> => {
     try {
         const { data } = await customFetch.patch<{ acceptedExisting: number }>(`/workers/${workerId}/auto-accept`, { autoAcceptAssignments })
@@ -1636,7 +1651,7 @@ export interface DashboardStatsResponse {
     stats: {
         todaysJobs: { count: number; inProgress: number; deltaFromYesterday: number }
         workersActive: { active: number; total: number }
-        hoursThisWeek: { total: number; target: number }
+        hoursThisWeek: { total: number; target: number; targetSource?: "company_override" | "worker_targets" }
         jobsCompleted: { thisMonth: number; deltaPercent: number | null }
     }
     hoursByDay: { day: string; hours: number }[]
