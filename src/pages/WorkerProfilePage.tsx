@@ -103,6 +103,8 @@ interface WorkerStatsResponse {
         weeklyHoursTarget?: number | null
         effectiveWeeklyHoursTarget?: number
         defaultWorkerWeeklyHours?: number
+        weeklyHoursTargetUpdatedAt?: string | null
+        weeklyHoursTargetUpdatedBy?: { _id: string; fullname: string } | null
     }
     stats: {
         hoursThisWeek: number
@@ -263,6 +265,11 @@ function WeeklyHoursTargetEditor({ worker }: { worker: WorkerStatsResponse['work
             <div>
                 <p className="text-sm font-semibold text-foreground">Weekly hours target</p>
                 <p className="text-xs text-muted-foreground mt-1">{effective === 0 ? 'No target' : `${effective} hours / week`} · {current === null ? 'Company default' : 'Custom target'}</p>
+                {worker.weeklyHoursTargetUpdatedAt && (
+                    <p className="text-xs text-muted-foreground">
+                        Changed{worker.weeklyHoursTargetUpdatedBy ? ` by ${worker.weeklyHoursTargetUpdatedBy.fullname}` : ''} on {dayjs(worker.weeklyHoursTargetUpdatedAt).format('D MMM YYYY')}
+                    </p>
+                )}
                 <p className="text-xs text-muted-foreground">Scheduling target only; does not change pay or contracted hours.</p>
             </div>
             <div className="flex flex-col gap-1">
@@ -820,7 +827,7 @@ export function WorkerProfile() {
                     ))}
                 </div>
                 {worker.role === 'worker' && <WeeklyHoursTargetEditor
-                    key={`${worker._id}:${worker.weeklyHoursTarget ?? 'default'}:${worker.defaultWorkerWeeklyHours ?? 40}`}
+                    key={`${worker._id}:${worker.weeklyHoursTarget ?? 'default'}:${worker.defaultWorkerWeeklyHours ?? 40}:${worker.weeklyHoursTargetUpdatedAt ?? ''}`}
                     worker={worker}
                 />}
             </Card>
