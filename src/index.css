@@ -256,6 +256,10 @@ body {
   animation: shrink-width 5s linear forwards;
 }
 
+.animate-shrink-10s {
+  animation: shrink-width 10s linear forwards;
+}
+
 /* Skeleton loading */
 @keyframes shimmer {
   0% {

@@ -11,7 +11,8 @@ import { formatCurrency } from '@/utils/format'
 import { buildMapUrl, MAP_SERVICES, type MapService } from '@/utils/mapLinks'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import { LayoutTemplate, Phone,
+import {
+    LayoutTemplate, Phone,
     AlertCircle,
     Ban, Banknote, Bot,
     Briefcase,
@@ -408,6 +409,10 @@ export function JobDetail() {
         onSuccess: () => setAdjustingId(null),
     })
     const [adjustingId, setAdjustingId] = useState<string | null>(null)
+    // Reject-overtime confirm: a 10s CSS-driven countdown bar (animate-shrink-10s,
+    // same pattern as JobCard's error-toast bar) auto-rejects when it finishes;
+    // closing the dialog early unmounts the bar, so onAnimationEnd never fires.
+    const [rejectingId, setRejectingId] = useState<string | null>(null)
     const [adjustMode, setAdjustMode] = useState<"adjust" | "correct_finish_time" | "resolve_break">("adjust")
     const [adjustHours, setAdjustHours] = useState("")
     const [correctedFinishAt, setCorrectedFinishAt] = useState("")
@@ -908,7 +913,7 @@ export function JobDetail() {
                 <div className="lg:col-span-2 flex flex-col gap-5">
                     <div className={tabSection("details")}>
 
-                    {/* Timesheet review — surfaced here unconditionally (not gated behind
+                        {/* Timesheet review — surfaced here unconditionally (not gated behind
                         the "Approve & Complete" sheet below) because most jobs now
                         auto-complete the instant every worker clocks out, regardless of
                         overtimeStatus. Without this, a flagged shift on an already-
@@ -919,47 +924,290 @@ export function JobDetail() {
                         recorded finish time is only ever its best automatic guess, never
                         verified) — "approve overtime" is actively misleading for the
                         second case, especially at +0 minutes over. */}
-                    {pendingOvertimeWorkers.length > 0 && (() => {
-                        const allAutoClosed = pendingOvertimeWorkers.every(w => w.clockOutReason === "auto_closed")
-                        const anyAutoClosed = pendingOvertimeWorkers.some(w => w.clockOutReason === "auto_closed")
-                        const heading = allAutoClosed
-                            ? `Missed clock-out${pendingOvertimeWorkers.length > 1 ? 's' : ''} requiring review`
-                            : !anyAutoClosed
-                                ? `${pendingOvertimeWorkers.length} worker${pendingOvertimeWorkers.length > 1 ? 's' : ''} need overtime review`
-                                : "Timesheets requiring review"
-                        const subheading = allAutoClosed
-                            ? "The system closed these shifts automatically — confirm the recorded finish, correct it, or resolve an unfinished break below."
-                            : !anyAutoClosed
-                                ? "Clocked time ran past the scheduled shift — approve, adjust, or reject the extra time below."
-                                : "Some shifts ran over, others were auto-closed for a missed clock-out — each card below shows its own reason."
+                        {pendingOvertimeWorkers.length > 0 && (() => {
+                            const allAutoClosed = pendingOvertimeWorkers.every(w => w.clockOutReason === "auto_closed")
+                            const anyAutoClosed = pendingOvertimeWorkers.some(w => w.clockOutReason === "auto_closed")
+                            const heading = allAutoClosed
+                                ? `Missed clock-out${pendingOvertimeWorkers.length > 1 ? 's' : ''} requiring review`
+                                : !anyAutoClosed
+                                    ? `${pendingOvertimeWorkers.length} worker${pendingOvertimeWorkers.length > 1 ? 's' : ''} need overtime review`
+                                    : "Timesheets requiring review"
+                            const subheading = allAutoClosed
+                                ? "The system closed these shifts automatically — confirm the recorded finish, correct it, or resolve an unfinished break below."
+                                : !anyAutoClosed
+                                    ? "Clocked time ran past the scheduled shift — approve, adjust, or reject the extra time below."
+                                    : "Some shifts ran over, others were auto-closed for a missed clock-out — each card below shows its own reason."
 
-                        return (
+                            return (
+                                <Card className="border-amber-200 bg-amber-50/60">
+                                    <div className="px-5 pt-5 pb-4 border-b border-amber-200/70 flex items-center gap-2.5">
+                                        <Flag size={14} className="text-amber-600 shrink-0" />
+                                        <div>
+                                            <h3 className="text-sm font-semibold text-amber-800">{heading}</h3>
+                                            <p className="text-xs text-amber-700/80 mt-0.5">{subheading}</p>
+                                        </div>
+                                    </div>
+                                    <div className="p-5 flex flex-col gap-3">
+                                        {pendingOvertimeWorkers.map(w => {
+                                            const scheduledMinutes = job?.minutes ?? 0
+                                            const actual = w.actualMinutes ?? getWorkerMinutes(w)
+                                            const over = w.overtimeMinutes || Math.max(0, actual - scheduledMinutes)
+                                            const isEditing = adjustingId === w._id
+                                            const isAutoClosed = w.clockOutReason === "auto_closed"
+                                            const hasOpenBreak = w.breaks?.some(b => b.startedAt && !b.endedAt)
+
+                                            function startEdit(mode: "adjust" | "correct_finish_time" | "resolve_break") {
+                                                setAdjustingId(w._id!)
+                                                setAdjustMode(mode)
+                                                setActionReason("")
+                                                if (mode === "adjust") setAdjustHours((scheduledMinutes / 60).toFixed(2))
+                                                if (mode === "correct_finish_time") setCorrectedFinishAt(w.checkedOutAt ? dayjs(w.checkedOutAt).format("YYYY-MM-DDTHH:mm") : "")
+                                                if (mode === "resolve_break") { setBreakEndedAt(""); setBreakCancelled(false) }
+                                            }
+
+                                            return (
+                                                <div key={w._id} className="bg-card border border-amber-200 rounded-xl p-3.5 flex flex-col gap-2.5">
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        <Avatar initials={getInitials(w.fullname)} size="sm" index={0} src={w.profilePhoto?.url} />
+                                                        <div className="min-w-0">
+                                                            <p className="text-sm font-semibold text-foreground truncate">{w.fullname}</p>
+                                                            <p className="text-[11px] text-amber-700">
+                                                                Worked {formatDuration(actual)} · scheduled {formatDuration(scheduledMinutes)} · +{formatDuration(over)} over
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    {(isAutoClosed || hasOpenBreak) && (
+                                                        <div className="flex items-center gap-1.5">
+                                                            {isAutoClosed && <span className="text-[10px] font-semibold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">Missed clock-out</span>}
+                                                            {hasOpenBreak && <span className="text-[10px] font-semibold text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded">Unfinished break</span>}
+                                                        </div>
+                                                    )}
+
+                                                    {(w.clockOutNote || w.clockOutReason) && (
+                                                        <p className="text-[11px] text-muted-foreground bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5">
+                                                            <span className="font-semibold">Worker's note: </span>
+                                                            {w.clockOutNote || CLOCK_OUT_REASON_LABELS[w.clockOutReason ?? ''] || w.clockOutReason}
+                                                        </p>
+                                                    )}
+
+                                                    {isEditing && adjustMode === "adjust" ? (
+                                                        <div className="flex items-center gap-2">
+                                                            <Input
+                                                                type="number"
+                                                                step="0.25"
+                                                                min="0"
+                                                                autoFocus
+                                                                value={adjustHours}
+                                                                onChange={e => setAdjustHours(e.target.value)}
+                                                                placeholder="Hours to pay"
+                                                                className="h-8 flex-1 min-w-0 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                                            />
+                                                            <button
+                                                                onClick={() => {
+                                                                    const hrs = parseFloat(adjustHours)
+                                                                    if (!Number.isFinite(hrs) || hrs < 0) return
+                                                                    overtimeMutation.mutate({ assignmentId: w._id!, decision: "adjust", approvedMinutes: Math.round(hrs * 60) })
+                                                                }}
+                                                                disabled={overtimeMutation.isPending || !adjustHours}
+                                                                className="h-8 px-3 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                                                            >
+                                                                Save
+                                                            </button>
+                                                            <button
+                                                                onClick={() => setAdjustingId(null)}
+                                                                className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0"
+                                                            >
+                                                                Cancel
+                                                            </button>
+                                                        </div>
+                                                    ) : isEditing && adjustMode === "correct_finish_time" ? (
+                                                        <div className="flex flex-col gap-2">
+                                                            <Input
+                                                                type="datetime-local"
+                                                                autoFocus
+                                                                value={correctedFinishAt}
+                                                                onChange={e => setCorrectedFinishAt(e.target.value)}
+                                                                className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                                            />
+                                                            <Input
+                                                                type="text"
+                                                                value={actionReason}
+                                                                onChange={e => setActionReason(e.target.value)}
+                                                                placeholder="Reason (required)"
+                                                                className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                                            />
+                                                            <div className="flex items-center gap-2">
+                                                                <button
+                                                                    onClick={() => {
+                                                                        if (!correctedFinishAt || !actionReason.trim()) return
+                                                                        overtimeMutation.mutate({
+                                                                            assignmentId: w._id!, decision: "correct_finish_time",
+                                                                            checkedOutAt: new Date(correctedFinishAt).toISOString(), managerNotes: actionReason.trim(),
+                                                                        })
+                                                                    }}
+                                                                    disabled={overtimeMutation.isPending || !correctedFinishAt || !actionReason.trim()}
+                                                                    className="h-8 px-3 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                                                                >
+                                                                    Save
+                                                                </button>
+                                                                <button onClick={() => setAdjustingId(null)} className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0">
+                                                                    Cancel
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    ) : isEditing && adjustMode === "resolve_break" ? (
+                                                        <div className="flex flex-col gap-2">
+                                                            <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                                                                <input type="checkbox" checked={breakCancelled} onChange={e => setBreakCancelled(e.target.checked)} />
+                                                                This break never happened — mark it accidental
+                                                            </label>
+                                                            {!breakCancelled && (
+                                                                <Input
+                                                                    type="datetime-local"
+                                                                    value={breakEndedAt}
+                                                                    onChange={e => setBreakEndedAt(e.target.value)}
+                                                                    placeholder="Actual break end time"
+                                                                    className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                                                />
+                                                            )}
+                                                            <Input
+                                                                type="text"
+                                                                value={actionReason}
+                                                                onChange={e => setActionReason(e.target.value)}
+                                                                placeholder="Reason (required)"
+                                                                className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                                            />
+                                                            <div className="flex items-center gap-2">
+                                                                <button
+                                                                    onClick={() => {
+                                                                        if (!actionReason.trim() || (!breakCancelled && !breakEndedAt)) return
+                                                                        resolveBreakMutation.mutate({
+                                                                            assignmentId: w._id!,
+                                                                            ...(breakCancelled ? { cancelled: true } : { endedAt: new Date(breakEndedAt).toISOString() }),
+                                                                            managerNotes: actionReason.trim(),
+                                                                        })
+                                                                    }}
+                                                                    disabled={resolveBreakMutation.isPending || !actionReason.trim() || (!breakCancelled && !breakEndedAt)}
+                                                                    className="h-8 px-3 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                                                                >
+                                                                    Save
+                                                                </button>
+                                                                <button onClick={() => setAdjustingId(null)} className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0">
+                                                                    Cancel
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    ) : hasOpenBreak ? (
+                                                        // Approve/reject/adjust refuses server-side while a break is
+                                                        // open (reviewAssignmentOvertime) — resolving it is the only
+                                                        // action available until then.
+                                                        <button
+                                                            onClick={() => startEdit("resolve_break")}
+                                                            className="h-8 px-3 rounded-lg bg-rose-500 text-white text-xs font-semibold hover:bg-rose-600 transition-colors"
+                                                        >
+                                                            Resolve unfinished break
+                                                        </button>
+                                                    ) : (
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <button
+                                                                onClick={() => overtimeMutation.mutate({ assignmentId: w._id!, decision: "approve" })}
+                                                                disabled={overtimeMutation.isPending}
+                                                                className="flex-1 h-8 rounded-lg bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                                                            >
+                                                                {isAutoClosed ? "Confirm recorded finish" : "Approve overtime"}
+                                                            </button>
+                                                            <button
+                                                                onClick={() => startEdit("adjust")}
+                                                                disabled={overtimeMutation.isPending}
+                                                                className="h-8 px-3 rounded-lg border border-amber-300 text-amber-700 text-xs font-semibold hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                                                            >
+                                                                {isAutoClosed ? "Approve final minutes" : "Adjust"}
+                                                            </button>
+                                                            {isAutoClosed && (
+                                                                <button
+                                                                    onClick={() => startEdit("correct_finish_time")}
+                                                                    disabled={overtimeMutation.isPending}
+                                                                    className="h-8 px-3 rounded-lg border border-amber-300 text-amber-700 text-xs font-semibold hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                                                                >
+                                                                    Correct finish time
+                                                                </button>
+                                                            )}
+                                                            <Dialog
+                                                                open={rejectingId === w._id}
+                                                                onOpenChange={open => setRejectingId(open ? (w._id ?? null) : null)}
+                                                            >
+                                                                <DialogTrigger asChild>
+                                                                    <button
+                                                                        disabled={overtimeMutation.isPending}
+                                                                        className="h-8 px-3 rounded-lg border border-rose-200 text-rose-500 text-xs font-semibold hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                                                                    >
+                                                                        {isAutoClosed ? "Reject extra time" : "Reject"}
+                                                                    </button>
+                                                                </DialogTrigger>
+                                                                <DialogContent showCloseButton={false}>
+                                                                    <DialogHeader>
+                                                                        <div className="w-10 h-10 rounded-full bg-rose-100 dark:bg-rose-500/15 flex items-center justify-center mb-1">
+                                                                            <TriangleAlert size={18} className="text-rose-600 dark:text-rose-400" />
+                                                                        </div>
+                                                                        <DialogTitle>Rejecting the extra time…</DialogTitle>
+                                                                        <DialogDescription>
+                                                                            {w.fullname ? <>This caps <span className="font-semibold text-foreground">{w.fullname}</span>&apos;s pay</> : "This caps pay"} back to the scheduled {formatDuration(scheduledMinutes)} and leaves the shift open for them to resubmit their clock-out — unless you cancel.
+                                                                        </DialogDescription>
+                                                                    </DialogHeader>
+                                                                    <div className="h-1.5 rounded-full bg-rose-100 dark:bg-rose-500/20 overflow-hidden">
+                                                                        <div
+                                                                            key={w._id}
+                                                                            className="h-full bg-rose-500 animate-shrink-10s"
+                                                                            onAnimationEnd={() => {
+                                                                                overtimeMutation.mutate({ assignmentId: w._id!, decision: "reject" })
+                                                                                setRejectingId(null)
+                                                                            }}
+                                                                        />
+                                                                    </div>
+                                                                    <DialogFooter className="flex items-center justify-center gap-2">
+                                                                        <DialogClose asChild>
+                                                                            <Button type="button" variant="outline" className="mx-auto">Cancel</Button>
+                                                                        </DialogClose>
+                                                                    </DialogFooter>
+                                                                </DialogContent>
+                                                            </Dialog>
+
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )
+                                        })}
+                                    </div>
+                                </Card>
+                            )
+                        })()}
+
+                        {/* Missed-shift review — a worker who never clocked in at all
+                        (markMissedShifts.ts flagged it) self-reported hours from the
+                        app; approve (optionally adjusting the times first) completes
+                        the assignment, decline leaves it open for them to resubmit
+                        until their original 48h deadline. */}
+                        {pendingMissedShiftWorkers.length > 0 && (
                             <Card className="border-amber-200 bg-amber-50/60">
                                 <div className="px-5 pt-5 pb-4 border-b border-amber-200/70 flex items-center gap-2.5">
-                                    <Flag size={14} className="text-amber-600 shrink-0" />
+                                    <UserMinus size={14} className="text-amber-600 shrink-0" />
                                     <div>
-                                        <h3 className="text-sm font-semibold text-amber-800">{heading}</h3>
-                                        <p className="text-xs text-amber-700/80 mt-0.5">{subheading}</p>
+                                        <h3 className="text-sm font-semibold text-amber-800">
+                                            {pendingMissedShiftWorkers.length} missed-shift request{pendingMissedShiftWorkers.length > 1 ? 's' : ''} to review
+                                        </h3>
+                                        <p className="text-xs text-amber-700/80 mt-0.5">
+                                            They never clocked in — review what they say happened before any hours count.
+                                        </p>
                                     </div>
                                 </div>
                                 <div className="p-5 flex flex-col gap-3">
-                                    {pendingOvertimeWorkers.map(w => {
-                                        const scheduledMinutes = job?.minutes ?? 0
-                                        const actual = w.actualMinutes ?? getWorkerMinutes(w)
-                                        const over = w.overtimeMinutes || Math.max(0, actual - scheduledMinutes)
-                                        const isEditing = adjustingId === w._id
-                                        const isAutoClosed = w.clockOutReason === "auto_closed"
-                                        const hasOpenBreak = w.breaks?.some(b => b.startedAt && !b.endedAt)
-
-                                        function startEdit(mode: "adjust" | "correct_finish_time" | "resolve_break") {
-                                            setAdjustingId(w._id!)
-                                            setAdjustMode(mode)
-                                            setActionReason("")
-                                            if (mode === "adjust") setAdjustHours((scheduledMinutes / 60).toFixed(2))
-                                            if (mode === "correct_finish_time") setCorrectedFinishAt(w.checkedOutAt ? dayjs(w.checkedOutAt).format("YYYY-MM-DDTHH:mm") : "")
-                                            if (mode === "resolve_break") { setBreakEndedAt(""); setBreakCancelled(false) }
+                                    {pendingMissedShiftWorkers.map(w => {
+                                        const times = missedShiftTimes[w._id!] ?? {
+                                            start: w.missedShiftRequestedStartTime ?? '',
+                                            end: w.missedShiftRequestedEndTime ?? '',
                                         }
-
+                                        const note = missedShiftNotes[w._id!] ?? ''
                                         return (
                                             <div key={w._id} className="bg-card border border-amber-200 rounded-xl p-3.5 flex flex-col gap-2.5">
                                                 <div className="flex items-center gap-2 min-w-0">
@@ -967,285 +1215,75 @@ export function JobDetail() {
                                                     <div className="min-w-0">
                                                         <p className="text-sm font-semibold text-foreground truncate">{w.fullname}</p>
                                                         <p className="text-[11px] text-amber-700">
-                                                            Worked {formatDuration(actual)} · scheduled {formatDuration(scheduledMinutes)} · +{formatDuration(over)} over
+                                                            Requested {w.missedShiftRequestedStartTime}–{w.missedShiftRequestedEndTime} · {MISSED_SHIFT_REASON_LABELS[w.missedShiftReason ?? ''] || w.missedShiftReason}
                                                         </p>
                                                     </div>
                                                 </div>
 
-                                                {(isAutoClosed || hasOpenBreak) && (
-                                                    <div className="flex items-center gap-1.5">
-                                                        {isAutoClosed && <span className="text-[10px] font-semibold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">Missed clock-out</span>}
-                                                        {hasOpenBreak && <span className="text-[10px] font-semibold text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded">Unfinished break</span>}
-                                                    </div>
-                                                )}
-
-                                                {(w.clockOutNote || w.clockOutReason) && (
+                                                {w.missedShiftNote && (
                                                     <p className="text-[11px] text-muted-foreground bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5">
-                                                        <span className="font-semibold">Worker's note: </span>
-                                                        {w.clockOutNote || CLOCK_OUT_REASON_LABELS[w.clockOutReason ?? ''] || w.clockOutReason}
+                                                        <span className="font-semibold">Worker's note: </span>{w.missedShiftNote}
                                                     </p>
                                                 )}
 
-                                                {isEditing && adjustMode === "adjust" ? (
-                                                    <div className="flex items-center gap-2">
-                                                        <Input
-                                                            type="number"
-                                                            step="0.25"
-                                                            min="0"
-                                                            autoFocus
-                                                            value={adjustHours}
-                                                            onChange={e => setAdjustHours(e.target.value)}
-                                                            placeholder="Hours to pay"
-                                                            className="h-8 flex-1 min-w-0 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
-                                                        />
-                                                        <button
-                                                            onClick={() => {
-                                                                const hrs = parseFloat(adjustHours)
-                                                                if (!Number.isFinite(hrs) || hrs < 0) return
-                                                                overtimeMutation.mutate({ assignmentId: w._id!, decision: "adjust", approvedMinutes: Math.round(hrs * 60) })
-                                                            }}
-                                                            disabled={overtimeMutation.isPending || !adjustHours}
-                                                            className="h-8 px-3 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
-                                                        >
-                                                            Save
-                                                        </button>
-                                                        <button
-                                                            onClick={() => setAdjustingId(null)}
-                                                            className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0"
-                                                        >
-                                                            Cancel
-                                                        </button>
-                                                    </div>
-                                                ) : isEditing && adjustMode === "correct_finish_time" ? (
-                                                    <div className="flex flex-col gap-2">
-                                                        <Input
-                                                            type="datetime-local"
-                                                            autoFocus
-                                                            value={correctedFinishAt}
-                                                            onChange={e => setCorrectedFinishAt(e.target.value)}
-                                                            className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
-                                                        />
-                                                        <Input
-                                                            type="text"
-                                                            value={actionReason}
-                                                            onChange={e => setActionReason(e.target.value)}
-                                                            placeholder="Reason (required)"
-                                                            className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
-                                                        />
-                                                        <div className="flex items-center gap-2">
-                                                            <button
-                                                                onClick={() => {
-                                                                    if (!correctedFinishAt || !actionReason.trim()) return
-                                                                    overtimeMutation.mutate({
-                                                                        assignmentId: w._id!, decision: "correct_finish_time",
-                                                                        checkedOutAt: new Date(correctedFinishAt).toISOString(), managerNotes: actionReason.trim(),
-                                                                    })
-                                                                }}
-                                                                disabled={overtimeMutation.isPending || !correctedFinishAt || !actionReason.trim()}
-                                                                className="h-8 px-3 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
-                                                            >
-                                                                Save
-                                                            </button>
-                                                            <button onClick={() => setAdjustingId(null)} className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0">
-                                                                Cancel
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                ) : isEditing && adjustMode === "resolve_break" ? (
-                                                    <div className="flex flex-col gap-2">
-                                                        <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                                                            <input type="checkbox" checked={breakCancelled} onChange={e => setBreakCancelled(e.target.checked)} />
-                                                            This break never happened — mark it accidental
-                                                        </label>
-                                                        {!breakCancelled && (
-                                                            <Input
-                                                                type="datetime-local"
-                                                                value={breakEndedAt}
-                                                                onChange={e => setBreakEndedAt(e.target.value)}
-                                                                placeholder="Actual break end time"
-                                                                className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
-                                                            />
-                                                        )}
-                                                        <Input
-                                                            type="text"
-                                                            value={actionReason}
-                                                            onChange={e => setActionReason(e.target.value)}
-                                                            placeholder="Reason (required)"
-                                                            className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
-                                                        />
-                                                        <div className="flex items-center gap-2">
-                                                            <button
-                                                                onClick={() => {
-                                                                    if (!actionReason.trim() || (!breakCancelled && !breakEndedAt)) return
-                                                                    resolveBreakMutation.mutate({
-                                                                        assignmentId: w._id!,
-                                                                        ...(breakCancelled ? { cancelled: true } : { endedAt: new Date(breakEndedAt).toISOString() }),
-                                                                        managerNotes: actionReason.trim(),
-                                                                    })
-                                                                }}
-                                                                disabled={resolveBreakMutation.isPending || !actionReason.trim() || (!breakCancelled && !breakEndedAt)}
-                                                                className="h-8 px-3 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
-                                                            >
-                                                                Save
-                                                            </button>
-                                                            <button onClick={() => setAdjustingId(null)} className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0">
-                                                                Cancel
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                ) : hasOpenBreak ? (
-                                                    // Approve/reject/adjust refuses server-side while a break is
-                                                    // open (reviewAssignmentOvertime) — resolving it is the only
-                                                    // action available until then.
+                                                <div className="flex items-center gap-2">
+                                                    <Input
+                                                        type="time"
+                                                        value={times.start}
+                                                        onChange={e => setMissedShiftTimes(prev => ({ ...prev, [w._id!]: { ...times, start: e.target.value } }))}
+                                                        className="h-8 flex-1 min-w-0 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                                    />
+                                                    <span className="text-xs text-amber-700">to</span>
+                                                    <Input
+                                                        type="time"
+                                                        value={times.end}
+                                                        onChange={e => setMissedShiftTimes(prev => ({ ...prev, [w._id!]: { ...times, end: e.target.value } }))}
+                                                        className="h-8 flex-1 min-w-0 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                                    />
+                                                </div>
+                                                <Input
+                                                    value={note}
+                                                    onChange={e => setMissedShiftNotes(prev => ({ ...prev, [w._id!]: e.target.value }))}
+                                                    placeholder="Note to the worker (optional)"
+                                                    className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                                />
+
+                                                <div className="flex items-center gap-2">
                                                     <button
-                                                        onClick={() => startEdit("resolve_break")}
-                                                        className="h-8 px-3 rounded-lg bg-rose-500 text-white text-xs font-semibold hover:bg-rose-600 transition-colors"
+                                                        onClick={() => missedShiftMutation.mutate({
+                                                            assignmentId: w._id!, decision: "approve",
+                                                            approvedStartTime: times.start, approvedEndTime: times.end,
+                                                            reviewNote: note || undefined,
+                                                        })}
+                                                        disabled={missedShiftMutation.isPending || !times.start || !times.end}
+                                                        className="flex-1 h-8 rounded-lg bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                                                     >
-                                                        Resolve unfinished break
+                                                        Approve hours
                                                     </button>
-                                                ) : (
-                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                        <button
-                                                            onClick={() => overtimeMutation.mutate({ assignmentId: w._id!, decision: "approve" })}
-                                                            disabled={overtimeMutation.isPending}
-                                                            className="flex-1 h-8 rounded-lg bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                                                        >
-                                                            {isAutoClosed ? "Confirm recorded finish" : "Approve overtime"}
-                                                        </button>
-                                                        <button
-                                                            onClick={() => startEdit("adjust")}
-                                                            disabled={overtimeMutation.isPending}
-                                                            className="h-8 px-3 rounded-lg border border-amber-300 text-amber-700 text-xs font-semibold hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
-                                                        >
-                                                            {isAutoClosed ? "Approve final minutes" : "Adjust"}
-                                                        </button>
-                                                        {isAutoClosed && (
-                                                            <button
-                                                                onClick={() => startEdit("correct_finish_time")}
-                                                                disabled={overtimeMutation.isPending}
-                                                                className="h-8 px-3 rounded-lg border border-amber-300 text-amber-700 text-xs font-semibold hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
-                                                            >
-                                                                Correct finish time
-                                                            </button>
-                                                        )}
-                                                        <button
-                                                            onClick={() => overtimeMutation.mutate({ assignmentId: w._id!, decision: "reject" })}
-                                                            disabled={overtimeMutation.isPending}
-                                                            className="h-8 px-3 rounded-lg border border-rose-200 text-rose-500 text-xs font-semibold hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
-                                                        >
-                                                            {isAutoClosed ? "Reject extra time" : "Reject"}
-                                                        </button>
-                                                    </div>
-                                                )}
+                                                    <button
+                                                        onClick={() => missedShiftMutation.mutate({ assignmentId: w._id!, decision: "decline", reviewNote: note || undefined })}
+                                                        disabled={missedShiftMutation.isPending}
+                                                        className="h-8 px-3 rounded-lg border border-rose-200 text-rose-500 text-xs font-semibold hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                                                    >
+                                                        Decline
+                                                    </button>
+                                                </div>
                                             </div>
                                         )
                                     })}
                                 </div>
                             </Card>
-                        )
-                    })()}
+                        )}
 
-                    {/* Missed-shift review — a worker who never clocked in at all
-                        (markMissedShifts.ts flagged it) self-reported hours from the
-                        app; approve (optionally adjusting the times first) completes
-                        the assignment, decline leaves it open for them to resubmit
-                        until their original 48h deadline. */}
-                    {pendingMissedShiftWorkers.length > 0 && (
-                        <Card className="border-amber-200 bg-amber-50/60">
-                            <div className="px-5 pt-5 pb-4 border-b border-amber-200/70 flex items-center gap-2.5">
-                                <UserMinus size={14} className="text-amber-600 shrink-0" />
-                                <div>
-                                    <h3 className="text-sm font-semibold text-amber-800">
-                                        {pendingMissedShiftWorkers.length} missed-shift request{pendingMissedShiftWorkers.length > 1 ? 's' : ''} to review
-                                    </h3>
-                                    <p className="text-xs text-amber-700/80 mt-0.5">
-                                        They never clocked in — review what they say happened before any hours count.
-                                    </p>
-                                </div>
-                            </div>
-                            <div className="p-5 flex flex-col gap-3">
-                                {pendingMissedShiftWorkers.map(w => {
-                                    const times = missedShiftTimes[w._id!] ?? {
-                                        start: w.missedShiftRequestedStartTime ?? '',
-                                        end: w.missedShiftRequestedEndTime ?? '',
-                                    }
-                                    const note = missedShiftNotes[w._id!] ?? ''
-                                    return (
-                                        <div key={w._id} className="bg-card border border-amber-200 rounded-xl p-3.5 flex flex-col gap-2.5">
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                <Avatar initials={getInitials(w.fullname)} size="sm" index={0} src={w.profilePhoto?.url} />
-                                                <div className="min-w-0">
-                                                    <p className="text-sm font-semibold text-foreground truncate">{w.fullname}</p>
-                                                    <p className="text-[11px] text-amber-700">
-                                                        Requested {w.missedShiftRequestedStartTime}–{w.missedShiftRequestedEndTime} · {MISSED_SHIFT_REASON_LABELS[w.missedShiftReason ?? ''] || w.missedShiftReason}
-                                                    </p>
-                                                </div>
-                                            </div>
-
-                                            {w.missedShiftNote && (
-                                                <p className="text-[11px] text-muted-foreground bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5">
-                                                    <span className="font-semibold">Worker's note: </span>{w.missedShiftNote}
-                                                </p>
-                                            )}
-
-                                            <div className="flex items-center gap-2">
-                                                <Input
-                                                    type="time"
-                                                    value={times.start}
-                                                    onChange={e => setMissedShiftTimes(prev => ({ ...prev, [w._id!]: { ...times, start: e.target.value } }))}
-                                                    className="h-8 flex-1 min-w-0 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
-                                                />
-                                                <span className="text-xs text-amber-700">to</span>
-                                                <Input
-                                                    type="time"
-                                                    value={times.end}
-                                                    onChange={e => setMissedShiftTimes(prev => ({ ...prev, [w._id!]: { ...times, end: e.target.value } }))}
-                                                    className="h-8 flex-1 min-w-0 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
-                                                />
-                                            </div>
-                                            <Input
-                                                value={note}
-                                                onChange={e => setMissedShiftNotes(prev => ({ ...prev, [w._id!]: e.target.value }))}
-                                                placeholder="Note to the worker (optional)"
-                                                className="h-8 px-2.5 border border-amber-300 rounded-lg text-xs bg-card focus:outline-none focus:ring-2 focus:ring-amber-300"
-                                            />
-
-                                            <div className="flex items-center gap-2">
-                                                <button
-                                                    onClick={() => missedShiftMutation.mutate({
-                                                        assignmentId: w._id!, decision: "approve",
-                                                        approvedStartTime: times.start, approvedEndTime: times.end,
-                                                        reviewNote: note || undefined,
-                                                    })}
-                                                    disabled={missedShiftMutation.isPending || !times.start || !times.end}
-                                                    className="flex-1 h-8 rounded-lg bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                                                >
-                                                    Approve hours
-                                                </button>
-                                                <button
-                                                    onClick={() => missedShiftMutation.mutate({ assignmentId: w._id!, decision: "decline", reviewNote: note || undefined })}
-                                                    disabled={missedShiftMutation.isPending}
-                                                    className="h-8 px-3 rounded-lg border border-rose-200 text-rose-500 text-xs font-semibold hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
-                                                >
-                                                    Decline
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )
-                                })}
-                            </div>
-                        </Card>
-                    )}
-
-                    {/* Instructions — the day's task, manager notes and the
+                        {/* Instructions — the day's task, manager notes and the
                         attachment for workers, together in one place. */}
-                    <Card>
-                        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
-                            <h3 className="text-sm font-semibold text-foreground">Instructions</h3>
-                            <Link to={`/jobs/${id}/edit`} state={backLinkState(job.title)} className="text-xs font-semibold text-blue-600 hover:text-blue-800">Edit</Link>
-                        </div>
-                        <div className="sr-only">
-                            <Input
+                        <Card>
+                            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
+                                <h3 className="text-sm font-semibold text-foreground">Instructions</h3>
+                                <Link to={`/jobs/${id}/edit`} state={backLinkState(job.title)} className="text-xs font-semibold text-blue-600 hover:text-blue-800">Edit</Link>
+                            </div>
+                            <div className="sr-only">
+                                <Input
                                     ref={attachmentInputRef}
                                     type="file"
                                     accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -1256,369 +1294,369 @@ export function JobDetail() {
                                         e.target.value = ""
                                     }}
                                 />
-                        </div>
-                        <div className="p-5 flex flex-col gap-3">
-                            {/* This day's own task */}
-                            {job.task?.trim() && (
-                                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 dark:bg-blue-500/10 dark:border-blue-500/30">
-                                    <p className="text-xs font-bold text-blue-700 uppercase tracking-wide dark:text-blue-300">Today's task</p>
-                                    <p className="text-sm font-semibold text-foreground mt-1 whitespace-pre-line">{job.task}</p>
-                                </div>
-                            )}
-
-                            {/* Notes */}
-                            {job.description ? (
-                                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 dark:bg-amber-500/10 dark:border-amber-500/30">
-                                    <div className="flex items-center gap-2 mb-2">
-                                        <AlertCircle size={14} className="text-amber-600" />
-                                        <p className="text-xs font-bold text-amber-800 uppercase tracking-wide dark:text-amber-300">Manager Notes</p>
+                            </div>
+                            <div className="p-5 flex flex-col gap-3">
+                                {/* This day's own task */}
+                                {job.task?.trim() && (
+                                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 dark:bg-blue-500/10 dark:border-blue-500/30">
+                                        <p className="text-xs font-bold text-blue-700 uppercase tracking-wide dark:text-blue-300">Today's task</p>
+                                        <p className="text-sm font-semibold text-foreground mt-1 whitespace-pre-line">{job.task}</p>
                                     </div>
-                                    <p className="text-sm text-amber-800 leading-relaxed whitespace-pre-line dark:text-amber-200">{job.description}</p>
-                                </div>
-                            ) : !job.task?.trim() && (
-                                <p className="text-sm text-muted-foreground">No notes for this job.</p>
-                            )}
+                                )}
 
-                            {/* Attachment — optional file for assigned workers, e.g. a photo of
+                                {/* Notes */}
+                                {job.description ? (
+                                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 dark:bg-amber-500/10 dark:border-amber-500/30">
+                                        <div className="flex items-center gap-2 mb-2">
+                                            <AlertCircle size={14} className="text-amber-600" />
+                                            <p className="text-xs font-bold text-amber-800 uppercase tracking-wide dark:text-amber-300">Manager Notes</p>
+                                        </div>
+                                        <p className="text-sm text-amber-800 leading-relaxed whitespace-pre-line dark:text-amber-200">{job.description}</p>
+                                    </div>
+                                ) : !job.task?.trim() && (
+                                    <p className="text-sm text-muted-foreground">No notes for this job.</p>
+                                )}
+
+                                {/* Attachment — optional file for assigned workers, e.g. a photo of
                                 a door passcode or access instructions. */}
-                            <div>
-                                {job.attachment ? (
-                                    <div className="flex items-center gap-2.5 bg-muted border border-[var(--border)] rounded-xl px-4 py-3">
-                                        <Paperclip size={15} className="text-muted-foreground shrink-0" />
-                                        <a
-                                            href={job.attachment.url}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="text-sm font-medium text-foreground hover:text-foreground underline underline-offset-2 truncate flex-1 min-w-0"
-                                        >
-                                            {job.attachment.filename}
-                                        </a>
+                                <div>
+                                    {job.attachment ? (
+                                        <div className="flex items-center gap-2.5 bg-muted border border-[var(--border)] rounded-xl px-4 py-3">
+                                            <Paperclip size={15} className="text-muted-foreground shrink-0" />
+                                            <a
+                                                href={job.attachment.url}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="text-sm font-medium text-foreground hover:text-foreground underline underline-offset-2 truncate flex-1 min-w-0"
+                                            >
+                                                {job.attachment.filename}
+                                            </a>
+                                            <button
+                                                type="button"
+                                                onClick={() => attachmentInputRef.current?.click()}
+                                                disabled={uploadAttachmentMutation.isPending}
+                                                className="text-xs font-semibold text-muted-foreground hover:text-foreground shrink-0"
+                                            >
+                                                Replace
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => deleteAttachmentMutation.mutate()}
+                                                disabled={deleteAttachmentMutation.isPending}
+                                                className="text-xs font-semibold text-rose-500 hover:text-rose-700 shrink-0"
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
+                                    ) : (
                                         <button
                                             type="button"
                                             onClick={() => attachmentInputRef.current?.click()}
                                             disabled={uploadAttachmentMutation.isPending}
-                                            className="text-xs font-semibold text-muted-foreground hover:text-foreground shrink-0"
+                                            className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground border border-dashed border-[#CBD5E1] rounded-xl px-4 py-3 w-full justify-center hover:bg-muted transition-colors"
                                         >
-                                            Replace
+                                            <Paperclip size={14} />
+                                            {uploadAttachmentMutation.isPending ? "Uploading…" : "Add attachment (optional)"}
                                         </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => deleteAttachmentMutation.mutate()}
-                                            disabled={deleteAttachmentMutation.isPending}
-                                            className="text-xs font-semibold text-rose-500 hover:text-rose-700 shrink-0"
-                                        >
-                                            Remove
-                                        </button>
-                                    </div>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        onClick={() => attachmentInputRef.current?.click()}
-                                        disabled={uploadAttachmentMutation.isPending}
-                                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground border border-dashed border-[#CBD5E1] rounded-xl px-4 py-3 w-full justify-center hover:bg-muted transition-colors"
-                                    >
-                                        <Paperclip size={14} />
-                                        {uploadAttachmentMutation.isPending ? "Uploading…" : "Add attachment (optional)"}
-                                    </button>
-                                )}
+                                    )}
+                                </div>
                             </div>
-                        </div>
-                    </Card>
+                        </Card>
 
-                    {/* Client review — set once via the portal/app's own
+                        {/* Client review — set once via the portal/app's own
                         PATCH /portal/bookings/:id/review, only once this job is
                         completed (see portalController.ts's submitBookingReview).
                         Read-only here; resubmitting from the portal overwrites it
                         in place rather than keeping a history. */}
-                    {job.status === 'completed' && (
-                        <Card>
-                            <div className="px-5 pt-5 pb-4 border-b border-[var(--border)]">
-                                <h3 className="text-sm font-semibold text-foreground">Client Review</h3>
-                            </div>
-                            {job.clientRating == null ? (
-                                <div className="px-5 py-4 text-sm text-muted-foreground">
-                                    The client hasn't rated this job yet.
+                        {job.status === 'completed' && (
+                            <Card>
+                                <div className="px-5 pt-5 pb-4 border-b border-[var(--border)]">
+                                    <h3 className="text-sm font-semibold text-foreground">Client Review</h3>
                                 </div>
-                            ) : (
-                                <div className="px-5 py-4 flex flex-col gap-2">
-                                    <div className="flex items-center justify-between gap-3">
-                                        <StarRating rating={job.clientRating} size="md" />
-                                        {job.clientReviewedAt && (
-                                            <span className="text-xs text-muted-foreground shrink-0">
-                                                {formatDate(job.clientReviewedAt, 'D MMM YYYY')}
-                                            </span>
+                                {job.clientRating == null ? (
+                                    <div className="px-5 py-4 text-sm text-muted-foreground">
+                                        The client hasn't rated this job yet.
+                                    </div>
+                                ) : (
+                                    <div className="px-5 py-4 flex flex-col gap-2">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <StarRating rating={job.clientRating} size="md" />
+                                            {job.clientReviewedAt && (
+                                                <span className="text-xs text-muted-foreground shrink-0">
+                                                    {formatDate(job.clientReviewedAt, 'D MMM YYYY')}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {job.clientReviewComment && (
+                                            <p className="text-sm text-foreground leading-relaxed">"{job.clientReviewComment}"</p>
                                         )}
                                     </div>
-                                    {job.clientReviewComment && (
-                                        <p className="text-sm text-foreground leading-relaxed">"{job.clientReviewComment}"</p>
-                                    )}
-                                </div>
-                            )}
-                        </Card>
-                    )}
+                                )}
+                            </Card>
+                        )}
 
-                    {/* Checklist — read-only here (add/edit happens on the Edit Job
+                        {/* Checklist — read-only here (add/edit happens on the Edit Job
                         page); this view is so a manager can see progress without
                         having to ask a worker on-site. */}
-                    {job.checklist && job.checklist.length > 0 && (
-                        <Card>
-                            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
-                                <div className="flex items-center gap-2">
-                                    <ListChecks size={15} className="text-muted-foreground" />
-                                    <h3 className="text-sm font-semibold text-foreground">Checklist</h3>
-                                </div>
-                                <p className="text-xs text-muted-foreground">
-                                    {job.checklist.filter(i => i.done).length} / {job.checklist.length} done
-                                </p>
-                            </div>
-                            <div className="divide-y divide-border">
-                                {job.checklist.map((item, i) => (
-                                    <div key={item._id ?? i} className="flex items-center gap-3 px-5 py-3">
-                                        {item.done
-                                            ? <CircleCheck size={16} className="text-emerald-600 shrink-0" />
-                                            : <div className="w-4 h-4 rounded-full border-2 border-slate-300 shrink-0" />
-                                        }
-                                        <p className={cn("text-sm flex-1 min-w-0", item.done ? "text-muted-foreground line-through" : "text-foreground")}>
-                                            {item.text}
-                                        </p>
+                        {job.checklist && job.checklist.length > 0 && (
+                            <Card>
+                                <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
+                                    <div className="flex items-center gap-2">
+                                        <ListChecks size={15} className="text-muted-foreground" />
+                                        <h3 className="text-sm font-semibold text-foreground">Checklist</h3>
                                     </div>
-                                ))}
-                            </div>
-                        </Card>
-                    )}
-
-
-                    {/* Location — map, map app choice and the clock-in rule */}
-                    <Card>
-                        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
-                            <div className="min-w-0">
-                                <h3 className="text-sm font-semibold text-foreground">Location</h3>
-                                <p className="text-xs text-muted-foreground mt-0.5 truncate">{siteAddress || job.location || "No address"}</p>
-                            </div>
-                            {directionsHref && (
-                                <a href={directionsHref} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800 shrink-0">
-                                    <Navigation size={11} /> Directions
-                                </a>
-                            )}
-                        </div>
-                        <div className="p-5 flex flex-col gap-3">
-                            {job.coordinates?.lat != null && job.coordinates?.lng != null && (
-                                <iframe
-                                    title={`Map of ${job.location}`}
-                                    loading="lazy"
-                                    className="w-full h-48 rounded-xl border border-[var(--border)] bg-muted"
-                                    src={`https://www.openstreetmap.org/export/embed.html?bbox=${job.coordinates.lng - 0.006}%2C${job.coordinates.lat - 0.0035}%2C${job.coordinates.lng + 0.006}%2C${job.coordinates.lat + 0.0035}&layer=mapnik&marker=${job.coordinates.lat}%2C${job.coordinates.lng}`}
-                                />
-                            )}
-                            {directionsHref && (
-                                <div className="flex items-center gap-1.5">
-                                    {MAP_SERVICES.map(service => (
-                                        <button
-                                            key={service.id}
-                                            type="button"
-                                            onClick={() => chooseMapService(service.id)}
-                                            className={cn(
-                                                "flex-1 text-xs font-semibold px-2.5 py-2 rounded-lg border transition-colors",
-                                                preferredMap === service.id
-                                                    ? "bg-slate-800 text-white border-slate-800"
-                                                    : "text-muted-foreground border-[var(--border)] hover:bg-muted"
-                                            )}
-                                        >
-                                            {service.label}
-                                        </button>
+                                    <p className="text-xs text-muted-foreground">
+                                        {job.checklist.filter(i => i.done).length} / {job.checklist.length} done
+                                    </p>
+                                </div>
+                                <div className="divide-y divide-border">
+                                    {job.checklist.map((item, i) => (
+                                        <div key={item._id ?? i} className="flex items-center gap-3 px-5 py-3">
+                                            {item.done
+                                                ? <CircleCheck size={16} className="text-emerald-600 shrink-0" />
+                                                : <div className="w-4 h-4 rounded-full border-2 border-slate-300 shrink-0" />
+                                            }
+                                            <p className={cn("text-sm flex-1 min-w-0", item.done ? "text-muted-foreground line-through" : "text-foreground")}>
+                                                {item.text}
+                                            </p>
+                                        </div>
                                     ))}
                                 </div>
-                            )}
-                            <div className="flex items-center justify-between text-xs">
-                                <span className="text-muted-foreground">Clock-in rule</span>
-                                <span className="font-semibold text-foreground">
-                                    {geofenceLabel}{job?.geofenceMode && job.geofenceMode !== "off" && job.geofenceRadiusMeters ? ` · ${job.geofenceRadiusMeters} m` : ""}
-                                </span>
+                            </Card>
+                        )}
+
+
+                        {/* Location — map, map app choice and the clock-in rule */}
+                        <Card>
+                            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
+                                <div className="min-w-0">
+                                    <h3 className="text-sm font-semibold text-foreground">Location</h3>
+                                    <p className="text-xs text-muted-foreground mt-0.5 truncate">{siteAddress || job.location || "No address"}</p>
+                                </div>
+                                {directionsHref && (
+                                    <a href={directionsHref} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800 shrink-0">
+                                        <Navigation size={11} /> Directions
+                                    </a>
+                                )}
                             </div>
-                        </div>
-                    </Card>
+                            <div className="p-5 flex flex-col gap-3">
+                                {job.coordinates?.lat != null && job.coordinates?.lng != null && (
+                                    <iframe
+                                        title={`Map of ${job.location}`}
+                                        loading="lazy"
+                                        className="w-full h-48 rounded-xl border border-[var(--border)] bg-muted"
+                                        src={`https://www.openstreetmap.org/export/embed.html?bbox=${job.coordinates.lng - 0.006}%2C${job.coordinates.lat - 0.0035}%2C${job.coordinates.lng + 0.006}%2C${job.coordinates.lat + 0.0035}&layer=mapnik&marker=${job.coordinates.lat}%2C${job.coordinates.lng}`}
+                                    />
+                                )}
+                                {directionsHref && (
+                                    <div className="flex items-center gap-1.5">
+                                        {MAP_SERVICES.map(service => (
+                                            <button
+                                                key={service.id}
+                                                type="button"
+                                                onClick={() => chooseMapService(service.id)}
+                                                className={cn(
+                                                    "flex-1 text-xs font-semibold px-2.5 py-2 rounded-lg border transition-colors",
+                                                    preferredMap === service.id
+                                                        ? "bg-slate-800 text-white border-slate-800"
+                                                        : "text-muted-foreground border-[var(--border)] hover:bg-muted"
+                                                )}
+                                            >
+                                                {service.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                                <div className="flex items-center justify-between text-xs">
+                                    <span className="text-muted-foreground">Clock-in rule</span>
+                                    <span className="font-semibold text-foreground">
+                                        {geofenceLabel}{job?.geofenceMode && job.geofenceMode !== "off" && job.geofenceRadiusMeters ? ` · ${job.geofenceRadiusMeters} m` : ""}
+                                    </span>
+                                </div>
+                            </div>
+                        </Card>
                     </div>
 
                     <div className={tabSection("pay")}>
-                    {/* Worker time logs */}
-                    {assignedWorkers.length > 0 && (
-                        <Card>
-                            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
-                                <div className="flex items-center gap-2.5">
-                                    <div>
-                                        <h3 className="text-sm font-semibold text-foreground">Time Logs</h3>
-                                        <p className="text-xs text-muted-foreground mt-0.5">Individual clock-in/out records</p>
-                                    </div>
-                                    {overtimeWorkersCount > 0 && (
-                                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-100 px-2 py-1 rounded-full">
-                                            <Flag size={9} /> {overtimeWorkersCount} over required time
-                                        </span>
-                                    )}
-                                </div>
-                                <button className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground border border-[var(--border)] rounded-lg px-3 py-1.5 hover:bg-muted transition-colors">
-                                    <Download size={12} /> Export
-                                </button>
-                            </div>
-                            <div className="overflow-x-auto"><div className="min-w-[680px]">
-
-                            {/* Table header */}
-                            <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-4 px-5 py-2.5 bg-muted/60 border-b border-[var(--border)] items-center">
-                                {['Worker', 'Clock In', 'Clock Out', 'Break', 'Billable'].map(h => (
-                                    <p key={h} className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">{h}</p>
-                                ))}
-                                <span />
-                            </div>
-
-                            <div className="divide-y divide-border">
-                                {assignedWorkers.map((w, i) => {
-                                    const breakMinutes = getWorkerBreakMinutes(w)
-                                    const workedMinutes = getWorkerMinutes(w)
-                                    // Flag once they've worked past the job's required duration —
-                                    // whether still clocked in (live overtime) or already checked
-                                    // out, either way it's worth a manager's eyes before payroll.
-                                    const isOvertime = !!w.checkedInAt && !!job?.minutes && workedMinutes > job.minutes
-                                    return (
-                                        <div
-                                            key={w.email}
-                                            className={cn(
-                                                "grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-4 px-5 py-3.5 items-center hover:bg-muted/50 transition-colors cursor-pointer",
-                                                isOvertime && "bg-amber-50/40"
-                                            )}
-                                            onClick={() => onNavigate(`/workers/${w.worker}/worker-profile`, backLinkState(job.title))}
-                                        >
-                                            <div className="flex items-center gap-2.5">
-                                                <Avatar initials={getInitials(w.fullname)} size="sm" index={i} src={w.profilePhoto?.url} />
-                                                <div>
-                                                    <p className="text-sm font-medium text-foreground">{w.fullname}</p>
-                                                    <p className="text-[10px] text-muted-foreground">{w.email}</p>
-                                                    {w.manuallyAdjusted && (
-                                                        <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-full mt-1">
-                                                            <Pencil size={8} /> Manually entered
-                                                        </span>
-                                                    )}
-                                                    {w.payRateIsCustom && (
-                                                        <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-full mt-1">
-                                                            <Banknote size={8} /> {formatCurrency(w.payRate ?? 0)}/hr · own rate
-                                                        </span>
-                                                    )}
-                                                    {w.cancellationType === "no_show" && (
-                                                        <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded-full mt-1">
-                                                            <Ban size={8} /> No-show
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </div>
-                                            <p className="text-xs font-semibold text-foreground mono">
-                                                {w.checkedInAt ? dayjs(w.checkedInAt).format("HH:mm") : "—"}
-                                            </p>
-                                            <div>
-                                                {w.checkedOutAt
-                                                    ? <p className="text-xs font-semibold text-foreground ">{dayjs(w.checkedOutAt).format("HH:mm")}</p>
-                                                    : w.checkedInAt
-                                                        ? <span className="flex items-center gap-1 text-xs text-blue-600 font-semibold"><span className="w-1.5 h-1.5 bg-blue-500 rounded-full pulse-dot" />Live</span>
-                                                        : <span className="text-xs text-slate-300">—</span>
-                                                }
-                                            </div>
-                                            <p className="text-xs text-muted-foreground mono">{breakMinutes > 0 ? formatDuration(breakMinutes) : "—"}</p>
-                                            <div>
-                                                <p className={cn("text-xs font-semibold mono", isOvertime ? "text-amber-700" : "text-emerald-700")}>
-                                                    {w.checkedInAt ? formatDuration(workedMinutes) : "—"}
-                                                </p>
-                                                {isOvertime && (
-                                                    <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full mt-1">
-                                                        <Flag size={8} /> +{formatDuration(workedMinutes - job.minutes!)} over
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <div className="flex items-center gap-1 shrink-0">
-                                                <Tooltip>
-                                                    <TooltipTrigger asChild>
-                                                        <button
-                                                            type="button"
-                                                            onClick={e => { e.stopPropagation(); openManualEntry(w) }}
-                                                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors shrink-0"
-                                                        >
-                                                            <Pencil size={13} />
-                                                        </button>
-                                                    </TooltipTrigger>
-                                                    <TooltipContent>Record hours worked</TooltipContent>
-                                                </Tooltip>
-                                                {["pending", "accepted"].includes(w.status ?? "") && !isJobLocked(job) && (
-                                                    <Tooltip>
-                                                        <TooltipTrigger asChild>
-                                                            <button
-                                                                type="button"
-                                                                onClick={e => { e.stopPropagation(); openPayRateEditor(w) }}
-                                                                className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors shrink-0"
-                                                            >
-                                                                <Banknote size={13} />
-                                                            </button>
-                                                        </TooltipTrigger>
-                                                        <TooltipContent>
-                                                            {w.payRateIsCustom ? `${formatCurrency(w.payRate ?? 0)}/hr · own rate` : "Set own pay rate"}
-                                                        </TooltipContent>
-                                                    </Tooltip>
-                                                )}
-                                                {!w.checkedInAt && !["completed", "cancelled", "declined"].includes(w.status ?? "") && (
-                                                    <Tooltip>
-                                                        <TooltipTrigger asChild>
-                                                            <button
-                                                                type="button"
-                                                                onClick={e => { e.stopPropagation(); setNoShowWorker(w); setNoShowReason("") }}
-                                                                className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0"
-                                                            >
-                                                                <Ban size={13} />
-                                                            </button>
-                                                        </TooltipTrigger>
-                                                        <TooltipContent>Mark as no-show</TooltipContent>
-                                                    </Tooltip>
-                                                )}
-                                            </div>
+                        {/* Worker time logs */}
+                        {assignedWorkers.length > 0 && (
+                            <Card>
+                                <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
+                                    <div className="flex items-center gap-2.5">
+                                        <div>
+                                            <h3 className="text-sm font-semibold text-foreground">Time Logs</h3>
+                                            <p className="text-xs text-muted-foreground mt-0.5">Individual clock-in/out records</p>
                                         </div>
-                                    )
-                                })}
-                            </div>
+                                        {overtimeWorkersCount > 0 && (
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-100 px-2 py-1 rounded-full">
+                                                <Flag size={9} /> {overtimeWorkersCount} over required time
+                                            </span>
+                                        )}
+                                    </div>
+                                    <button className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground border border-[var(--border)] rounded-lg px-3 py-1.5 hover:bg-muted transition-colors">
+                                        <Download size={12} /> Export
+                                    </button>
+                                </div>
+                                <div className="overflow-x-auto"><div className="min-w-[680px]">
 
-                            {/* Totals row */}
-                            <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-4 px-5 py-3.5 bg-muted/60 border-t border-[var(--border)]">
-                                <p className="text-xs font-bold text-foreground col-span-4">Estimated Total Billable</p>
-                                <p className="text-xs font-bold text-emerald-700">{formatDuration(totalMinutes)}</p>
-                                <span />
-                            </div>
-                            </div></div>
-                        </Card>
-                    )}
+                                    {/* Table header */}
+                                    <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-4 px-5 py-2.5 bg-muted/60 border-b border-[var(--border)] items-center">
+                                        {['Worker', 'Clock In', 'Clock Out', 'Break', 'Billable'].map(h => (
+                                            <p key={h} className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">{h}</p>
+                                        ))}
+                                        <span />
+                                    </div>
+
+                                    <div className="divide-y divide-border">
+                                        {assignedWorkers.map((w, i) => {
+                                            const breakMinutes = getWorkerBreakMinutes(w)
+                                            const workedMinutes = getWorkerMinutes(w)
+                                            // Flag once they've worked past the job's required duration —
+                                            // whether still clocked in (live overtime) or already checked
+                                            // out, either way it's worth a manager's eyes before payroll.
+                                            const isOvertime = !!w.checkedInAt && !!job?.minutes && workedMinutes > job.minutes
+                                            return (
+                                                <div
+                                                    key={w.email}
+                                                    className={cn(
+                                                        "grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-4 px-5 py-3.5 items-center hover:bg-muted/50 transition-colors cursor-pointer",
+                                                        isOvertime && "bg-amber-50/40"
+                                                    )}
+                                                    onClick={() => onNavigate(`/workers/${w.worker}/worker-profile`, backLinkState(job.title))}
+                                                >
+                                                    <div className="flex items-center gap-2.5">
+                                                        <Avatar initials={getInitials(w.fullname)} size="sm" index={i} src={w.profilePhoto?.url} />
+                                                        <div>
+                                                            <p className="text-sm font-medium text-foreground">{w.fullname}</p>
+                                                            <p className="text-[10px] text-muted-foreground">{w.email}</p>
+                                                            {w.manuallyAdjusted && (
+                                                                <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-full mt-1">
+                                                                    <Pencil size={8} /> Manually entered
+                                                                </span>
+                                                            )}
+                                                            {w.payRateIsCustom && (
+                                                                <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded-full mt-1">
+                                                                    <Banknote size={8} /> {formatCurrency(w.payRate ?? 0)}/hr · own rate
+                                                                </span>
+                                                            )}
+                                                            {w.cancellationType === "no_show" && (
+                                                                <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded-full mt-1">
+                                                                    <Ban size={8} /> No-show
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <p className="text-xs font-semibold text-foreground mono">
+                                                        {w.checkedInAt ? dayjs(w.checkedInAt).format("HH:mm") : "—"}
+                                                    </p>
+                                                    <div>
+                                                        {w.checkedOutAt
+                                                            ? <p className="text-xs font-semibold text-foreground ">{dayjs(w.checkedOutAt).format("HH:mm")}</p>
+                                                            : w.checkedInAt
+                                                                ? <span className="flex items-center gap-1 text-xs text-blue-600 font-semibold"><span className="w-1.5 h-1.5 bg-blue-500 rounded-full pulse-dot" />Live</span>
+                                                                : <span className="text-xs text-slate-300">—</span>
+                                                        }
+                                                    </div>
+                                                    <p className="text-xs text-muted-foreground mono">{breakMinutes > 0 ? formatDuration(breakMinutes) : "—"}</p>
+                                                    <div>
+                                                        <p className={cn("text-xs font-semibold mono", isOvertime ? "text-amber-700" : "text-emerald-700")}>
+                                                            {w.checkedInAt ? formatDuration(workedMinutes) : "—"}
+                                                        </p>
+                                                        {isOvertime && (
+                                                            <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full mt-1">
+                                                                <Flag size={8} /> +{formatDuration(workedMinutes - job.minutes!)} over
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex items-center gap-1 shrink-0">
+                                                        <Tooltip>
+                                                            <TooltipTrigger asChild>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={e => { e.stopPropagation(); openManualEntry(w) }}
+                                                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors shrink-0"
+                                                                >
+                                                                    <Pencil size={13} />
+                                                                </button>
+                                                            </TooltipTrigger>
+                                                            <TooltipContent>Record hours worked</TooltipContent>
+                                                        </Tooltip>
+                                                        {["pending", "accepted"].includes(w.status ?? "") && !isJobLocked(job) && (
+                                                            <Tooltip>
+                                                                <TooltipTrigger asChild>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={e => { e.stopPropagation(); openPayRateEditor(w) }}
+                                                                        className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors shrink-0"
+                                                                    >
+                                                                        <Banknote size={13} />
+                                                                    </button>
+                                                                </TooltipTrigger>
+                                                                <TooltipContent>
+                                                                    {w.payRateIsCustom ? `${formatCurrency(w.payRate ?? 0)}/hr · own rate` : "Set own pay rate"}
+                                                                </TooltipContent>
+                                                            </Tooltip>
+                                                        )}
+                                                        {!w.checkedInAt && !["completed", "cancelled", "declined"].includes(w.status ?? "") && (
+                                                            <Tooltip>
+                                                                <TooltipTrigger asChild>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={e => { e.stopPropagation(); setNoShowWorker(w); setNoShowReason("") }}
+                                                                        className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0"
+                                                                    >
+                                                                        <Ban size={13} />
+                                                                    </button>
+                                                                </TooltipTrigger>
+                                                                <TooltipContent>Mark as no-show</TooltipContent>
+                                                            </Tooltip>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )
+                                        })}
+                                    </div>
+
+                                    {/* Totals row */}
+                                    <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-4 px-5 py-3.5 bg-muted/60 border-t border-[var(--border)]">
+                                        <p className="text-xs font-bold text-foreground col-span-4">Estimated Total Billable</p>
+                                        <p className="text-xs font-bold text-emerald-700">{formatDuration(totalMinutes)}</p>
+                                        <span />
+                                    </div>
+                                </div></div>
+                            </Card>
+                        )}
 
                     </div>
 
                     <div className={tabSection("activity")}>
-                    {/* Activity timeline */}
-                    <Card className="p-5">
-                        <h3 className="text-sm font-semibold text-foreground mb-5">Activity Timeline</h3>
-                        <div className="flex flex-col gap-0 relative">
-                            {/* <div className="absolute left-[7px] top-4 bottom-4 w-px bg-muted" /> */}
-                            {
-                                data?.activity?.length === 0 && (
-                                    <div className="px-5 py-8 text-center">
-                                        <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center mx-auto mb-2">
-                                            <FileText size={16} className="text-muted-foreground" />
+                        {/* Activity timeline */}
+                        <Card className="p-5">
+                            <h3 className="text-sm font-semibold text-foreground mb-5">Activity Timeline</h3>
+                            <div className="flex flex-col gap-0 relative">
+                                {/* <div className="absolute left-[7px] top-4 bottom-4 w-px bg-muted" /> */}
+                                {
+                                    data?.activity?.length === 0 && (
+                                        <div className="px-5 py-8 text-center">
+                                            <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center mx-auto mb-2">
+                                                <FileText size={16} className="text-muted-foreground" />
+                                            </div>
+                                            <p className="text-xs text-muted-foreground font-medium">No activity yet</p>
+                                            <p className="text-[10px] text-muted-foreground mt-0.5">All job activity will appear here</p>
                                         </div>
-                                        <p className="text-xs text-muted-foreground font-medium">No activity yet</p>
-                                        <p className="text-[10px] text-muted-foreground mt-0.5">All job activity will appear here</p>
-                                    </div>
-                                )
-                            }
-                            {
-                                data?.activity?.map((entry: ActivityLogEntry, i: number) => (
-                                    <div key={i} className="">
+                                    )
+                                }
+                                {
+                                    data?.activity?.map((entry: ActivityLogEntry, i: number) => (
+                                        <div key={i} className="">
 
-                                        <div className="flex-1 min-w-0 pt-px">
-                                            <p className="text-sm text-foreground leading-snug">{describeActivity(entry)}</p>
+                                            <div className="flex-1 min-w-0 pt-px">
+                                                <p className="text-sm text-foreground leading-snug">{describeActivity(entry)}</p>
+                                            </div>
                                         </div>
-                                    </div>
-                                ))}
-                        </div>
-                    </Card>
+                                    ))}
+                            </div>
+                        </Card>
                     </div>
                 </div>
 
@@ -1626,166 +1664,166 @@ export function JobDetail() {
                 <div className="flex flex-col gap-5">
 
                     <div className={tabSection("details")}>
-                    {/* Manager actions */}
-                    <Card className="p-5">
-                        <h3 className="text-sm font-semibold text-foreground mb-3">Status & actions</h3>
-                        <div className="flex flex-col gap-2.5">
-                            {job?.status === 'in-progress' && (
-                                <button
-                                    onClick={() => setShowApproveModal(true)}
-                                    className="w-full h-11 rounded-xl bg-emerald-500 text-white text-sm font-bold hover:bg-emerald-600 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-sm shadow-emerald-500/25"
-                                >
-                                    <CheckCircle2 size={15} /> Approve & Complete
-                                </button>
-                            )}
-                            {job?.status === 'completed' ? (
-                                <>
-                                    <div className="w-full h-11 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center gap-2">
-                                        <CheckCircle2 size={14} className="text-emerald-600" />
-                                        <span className="text-sm font-semibold text-emerald-700">Job Approved</span>
-                                    </div>
-                                    {invoiceLinks.length > 0 ? (
-                                        invoiceLinks.map(({ invoiceId, label }) => (
+                        {/* Manager actions */}
+                        <Card className="p-5">
+                            <h3 className="text-sm font-semibold text-foreground mb-3">Status & actions</h3>
+                            <div className="flex flex-col gap-2.5">
+                                {job?.status === 'in-progress' && (
+                                    <button
+                                        onClick={() => setShowApproveModal(true)}
+                                        className="w-full h-11 rounded-xl bg-emerald-500 text-white text-sm font-bold hover:bg-emerald-600 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-sm shadow-emerald-500/25"
+                                    >
+                                        <CheckCircle2 size={15} /> Approve & Complete
+                                    </button>
+                                )}
+                                {job?.status === 'completed' ? (
+                                    <>
+                                        <div className="w-full h-11 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center gap-2">
+                                            <CheckCircle2 size={14} className="text-emerald-600" />
+                                            <span className="text-sm font-semibold text-emerald-700">Job Approved</span>
+                                        </div>
+                                        {invoiceLinks.length > 0 ? (
+                                            invoiceLinks.map(({ invoiceId, label }) => (
+                                                <button
+                                                    key={invoiceId}
+                                                    onClick={() => onNavigate(`/invoices/${invoiceId}`, backLinkState(job.title))}
+                                                    className="w-full h-10 rounded-xl bg-card border border-[var(--primary)]/20 text-[var(--primary)] text-sm font-semibold hover:bg-[var(--primary)]/5 transition-colors flex items-center justify-center gap-2"
+                                                >
+                                                    <Receipt size={13} /> {label}
+                                                </button>
+                                            ))
+                                        ) : (
                                             <button
-                                                key={invoiceId}
-                                                onClick={() => onNavigate(`/invoices/${invoiceId}`, backLinkState(job.title))}
-                                                className="w-full h-10 rounded-xl bg-card border border-[var(--primary)]/20 text-[var(--primary)] text-sm font-semibold hover:bg-[var(--primary)]/5 transition-colors flex items-center justify-center gap-2"
+                                                onClick={() => onNavigate(`/invoices/new?jobId=${id}`)}
+                                                className="w-full h-10 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold hover:bg-primary/90 transition-colors flex items-center justify-center gap-2 shadow-sm shadow-[var(--primary)]/20"
                                             >
-                                                <Receipt size={13} /> {label}
+                                                <Receipt size={13} /> Generate Invoice
                                             </button>
-                                        ))
-                                    ) : (
-                                        <button
-                                            onClick={() => onNavigate(`/invoices/new?jobId=${id}`)}
-                                            className="w-full h-10 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold hover:bg-primary/90 transition-colors flex items-center justify-center gap-2 shadow-sm shadow-[var(--primary)]/20"
-                                        >
-                                            <Receipt size={13} /> Generate Invoice
-                                        </button>
-                                    )}
-                                </>
-                            ) :
-                                <>
-                                    <Sheet>
-                                        <SheetTrigger
-                                            className={
-                                                cn(
-                                                    (job.status === 'cancelled') && "opacity-50 cursor-not-allowed bg-muted"
-                                                )
-                                            }
-                                            disabled={job.status === 'cancelled' || updateStatusMutation.isPending}
-                                        >
-                                            <button
-                                                // onClick={() => deleteJob(job!._id as string).then(undefined => {
-                                                //     navigate("/jobs")
-                                                // })}
+                                        )}
+                                    </>
+                                ) :
+                                    <>
+                                        <Sheet>
+                                            <SheetTrigger
                                                 className={
-                                                    cn("w-full h-10 rounded-xl border border-green-100 bg-green-400 text-sm font-semibold text-white/90 hover:bg-green-500 flex items-center justify-center gap-2 transition-colors mt-1",
-                                                        (job.status === 'cancelled') && "cursor-not-allowed  rounded-full"
+                                                    cn(
+                                                        (job.status === 'cancelled') && "opacity-50 cursor-not-allowed bg-muted"
                                                     )
-                                                }>
-                                                <CheckCircle2 size={15} /> Approve & Complete
-                                            </button>
-                                        </SheetTrigger>
-                                        <SheetContent className="sm:max-w-[405px] rounded-2xl shadow-2xl max-h-fit top-[calc(20%-8rem)] p-o right-10 rounded-sm" side="right">
+                                                }
+                                                disabled={job.status === 'cancelled' || updateStatusMutation.isPending}
+                                            >
+                                                <button
+                                                    // onClick={() => deleteJob(job!._id as string).then(undefined => {
+                                                    //     navigate("/jobs")
+                                                    // })}
+                                                    className={
+                                                        cn("w-full h-10 rounded-xl border border-green-100 bg-green-400 text-sm font-semibold text-white/90 hover:bg-green-500 flex items-center justify-center gap-2 transition-colors mt-1",
+                                                            (job.status === 'cancelled') && "cursor-not-allowed  rounded-full"
+                                                        )
+                                                    }>
+                                                    <CheckCircle2 size={15} /> Approve & Complete
+                                                </button>
+                                            </SheetTrigger>
+                                            <SheetContent className="sm:max-w-[405px] rounded-2xl shadow-2xl max-h-fit top-[calc(20%-8rem)] p-o right-10 rounded-sm" side="right">
 
 
-                                            <div className="bg-card=  w-full max-w-md p-6 animate-fade-in bg-transparent">
-                                                <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-4">
-                                                    <CheckCircle2 size={24} className="text-emerald-600" />
-                                                </div>
-                                                <h3 className="text-base font-bold text-foreground text-center mb-1">Approve this job?</h3>
-                                                <p className="text-sm text-muted-foreground text-center mb-6">This will mark the job as completed and notify all workers. Hours will be submitted for payroll.</p>
+                                                <div className="bg-card=  w-full max-w-md p-6 animate-fade-in bg-transparent">
+                                                    <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-4">
+                                                        <CheckCircle2 size={24} className="text-emerald-600" />
+                                                    </div>
+                                                    <h3 className="text-base font-bold text-foreground text-center mb-1">Approve this job?</h3>
+                                                    <p className="text-sm text-muted-foreground text-center mb-6">This will mark the job as completed and notify all workers. Hours will be submitted for payroll.</p>
 
-                                                {/* The interactive approve/adjust/reject controls live in the
+                                                    {/* The interactive approve/adjust/reject controls live in the
                                                     always-visible card at the top of the page (reachable whether
                                                     or not this job is already completed) — this just explains
                                                     why the button below is disabled. */}
-                                                {pendingOvertimeWorkers.length > 0 && (
-                                                    <div className="mb-5 flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-3">
-                                                        <Flag size={13} className="text-amber-600 shrink-0" />
-                                                        <p className="text-xs text-amber-800">
-                                                            {pendingOvertimeWorkers.length} worker{pendingOvertimeWorkers.length > 1 ? 's' : ''} still need{pendingOvertimeWorkers.some(w => w.clockOutReason === "auto_closed") ? " timesheet" : " overtime"} review — resolve the flagged card{pendingOvertimeWorkers.length > 1 ? 's' : ''} above before approving.
-                                                        </p>
-                                                    </div>
-                                                )}
-
-                                                <div className="bg-muted rounded-xl p-4 mb-5 flex flex-col gap-2">
-                                                    {[
-                                                        { label: 'Job', value: job?.title.split('—')[0].trim() },
-                                                        { label: 'Workers', value: `${assignedWorkers.length} workers` },
-                                                        { label: 'Total Hours', value: `${formatDuration(totalMinutes)}` },
-                                                        { label: 'Est. Cost', value: `${formatCurrency(estimatedCost)}` },
-                                                    ].map(r => (
-                                                        <div key={r.label} className="flex items-center justify-between">
-                                                            <p className="text-xs text-muted-foreground">{r.label}</p>
-                                                            <p className="text-xs font-semibold text-foreground">{r.value}</p>
+                                                    {pendingOvertimeWorkers.length > 0 && (
+                                                        <div className="mb-5 flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-3">
+                                                            <Flag size={13} className="text-amber-600 shrink-0" />
+                                                            <p className="text-xs text-amber-800">
+                                                                {pendingOvertimeWorkers.length} worker{pendingOvertimeWorkers.length > 1 ? 's' : ''} still need{pendingOvertimeWorkers.some(w => w.clockOutReason === "auto_closed") ? " timesheet" : " overtime"} review — resolve the flagged card{pendingOvertimeWorkers.length > 1 ? 's' : ''} above before approving.
+                                                            </p>
                                                         </div>
-                                                    ))}
-                                                </div>
-                                                <div className="flex gap-3">
-                                                    {/* <button
+                                                    )}
+
+                                                    <div className="bg-muted rounded-xl p-4 mb-5 flex flex-col gap-2">
+                                                        {[
+                                                            { label: 'Job', value: job?.title.split('—')[0].trim() },
+                                                            { label: 'Workers', value: `${assignedWorkers.length} workers` },
+                                                            { label: 'Total Hours', value: `${formatDuration(totalMinutes)}` },
+                                                            { label: 'Est. Cost', value: `${formatCurrency(estimatedCost)}` },
+                                                        ].map(r => (
+                                                            <div key={r.label} className="flex items-center justify-between">
+                                                                <p className="text-xs text-muted-foreground">{r.label}</p>
+                                                                <p className="text-xs font-semibold text-foreground">{r.value}</p>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                    <div className="flex gap-3">
+                                                        {/* <button
                                                         onClick={() => setShowApproveModal(false)}
                                                         className="flex-1 h-11 rounded-xl border border-[var(--border)] text-sm font-semibold text-muted-foreground hover:bg-muted transition-colors"
                                                     >
                                                         Cancel
                                                     </button> */}
-                                                    <button
-                                                        onClick={() => updateStatusMutation.mutate("completed", { onSuccess: () => setStatusEditOpenActions(false) })}
-                                                        disabled={pendingOvertimeWorkers.length > 0 || updateStatusMutation.isPending}
-                                                        title={pendingOvertimeWorkers.length > 0 ? "Resolve the overtime above before approving" : undefined}
-                                                        className="flex-1 h-11 rounded-xl bg-emerald-500 text-white text-sm font-bold hover:bg-emerald-600 transition-colors shadow-sm shadow-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed"
-                                                    >
-                                                        Approve Job
-                                                    </button>
+                                                        <button
+                                                            onClick={() => updateStatusMutation.mutate("completed", { onSuccess: () => setStatusEditOpenActions(false) })}
+                                                            disabled={pendingOvertimeWorkers.length > 0 || updateStatusMutation.isPending}
+                                                            title={pendingOvertimeWorkers.length > 0 ? "Resolve the overtime above before approving" : undefined}
+                                                            className="flex-1 h-11 rounded-xl bg-emerald-500 text-white text-sm font-bold hover:bg-emerald-600 transition-colors shadow-sm shadow-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed"
+                                                        >
+                                                            Approve Job
+                                                        </button>
+                                                    </div>
+                                                    {pendingOvertimeWorkers.length > 0 && (
+                                                        <p className="text-[11px] text-amber-600 text-center mt-2.5">
+                                                            Resolve the overtime above before approving this job.
+                                                        </p>
+                                                    )}
                                                 </div>
-                                                {pendingOvertimeWorkers.length > 0 && (
-                                                    <p className="text-[11px] text-amber-600 text-center mt-2.5">
-                                                        Resolve the overtime above before approving this job.
-                                                    </p>
-                                                )}
-                                            </div>
 
-                                        </SheetContent>
-                                    </Sheet>
-                                    <Popover open={statusEditOpenActions} onOpenChange={setStatusEditOpenActions}>
-                                        <PopoverTrigger asChild disabled={job?.status === 'cancelled'}>
-                                            <button
-                                                title={job?.status === 'cancelled' ? "Cannot change status of a cancelled job" : undefined}
-                                                disabled={job?.status === 'cancelled'}
-                                                className={cn("w-full h-10 rounded-xl border border-[var(--border)] text-sm font-semibold text-muted-foreground hover:bg-muted flex items-center justify-center gap-2 transition-colors bg-muted",
-                                                    job?.status === 'cancelled' && "opacity-50 cursor-not-allowed"
-                                                )}
-                                            >
-                                                <Flag size={13} className="text-muted-foreground" /> Change Status
-                                            </button>
-                                        </PopoverTrigger>
-                                        <PopoverContent align="start" className=" w-56 flex flex-col gap-1">
-                                            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide px-1 pb-1">Job status</p>
-                                            {JOB_STATUSES.map(opt => (
+                                            </SheetContent>
+                                        </Sheet>
+                                        <Popover open={statusEditOpenActions} onOpenChange={setStatusEditOpenActions}>
+                                            <PopoverTrigger asChild disabled={job?.status === 'cancelled'}>
                                                 <button
-                                                    key={opt.value}
-                                                    type="button"
-                                                    disabled={updateStatusMutation.isPending}
-                                                    onClick={() => updateStatusMutation.mutate(opt.value, { onSuccess: () => setStatusEditOpenActions(false) })}
-                                                    className={cn(
-                                                        "flex items-center justify-between px-3 py-2 rounded-lg text-sm text-left transition-colors disabled:opacity-60 disabled:cursor-not-allowed",
-                                                        job?.status === opt.value
-                                                            ? "bg-[var(--primary)]/[0.06] text-[var(--primary)] font-semibold"
-                                                            : "text-muted-foreground hover:bg-muted"
+                                                    title={job?.status === 'cancelled' ? "Cannot change status of a cancelled job" : undefined}
+                                                    disabled={job?.status === 'cancelled'}
+                                                    className={cn("w-full h-10 rounded-xl border border-[var(--border)] text-sm font-semibold text-muted-foreground hover:bg-muted flex items-center justify-center gap-2 transition-colors bg-muted",
+                                                        job?.status === 'cancelled' && "opacity-50 cursor-not-allowed"
                                                     )}
                                                 >
-                                                    {opt.label}
-                                                    {job?.status === opt.value && <Check size={13} />}
+                                                    <Flag size={13} className="text-muted-foreground" /> Change Status
                                                 </button>
-                                            ))}
-                                        </PopoverContent>
-                                    </Popover>
-                                    <div className="flex gap-2.5 mt-2">
-                                        {job.status !== "cancelled" && (
-                                            <Dialog open={cancelJobModalOpen} onOpenChange={setCancelJobModalOpen}>
-                                                <DialogTrigger asChild>
+                                            </PopoverTrigger>
+                                            <PopoverContent align="start" className=" w-56 flex flex-col gap-1">
+                                                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide px-1 pb-1">Job status</p>
+                                                {JOB_STATUSES.map(opt => (
                                                     <button
-                                                        className="
+                                                        key={opt.value}
+                                                        type="button"
+                                                        disabled={updateStatusMutation.isPending}
+                                                        onClick={() => updateStatusMutation.mutate(opt.value, { onSuccess: () => setStatusEditOpenActions(false) })}
+                                                        className={cn(
+                                                            "flex items-center justify-between px-3 py-2 rounded-lg text-sm text-left transition-colors disabled:opacity-60 disabled:cursor-not-allowed",
+                                                            job?.status === opt.value
+                                                                ? "bg-[var(--primary)]/[0.06] text-[var(--primary)] font-semibold"
+                                                                : "text-muted-foreground hover:bg-muted"
+                                                        )}
+                                                    >
+                                                        {opt.label}
+                                                        {job?.status === opt.value && <Check size={13} />}
+                                                    </button>
+                                                ))}
+                                            </PopoverContent>
+                                        </Popover>
+                                        <div className="flex gap-2.5 mt-2">
+                                            {job.status !== "cancelled" && (
+                                                <Dialog open={cancelJobModalOpen} onOpenChange={setCancelJobModalOpen}>
+                                                    <DialogTrigger asChild>
+                                                        <button
+                                                            className="
         flex-1 h-10 rounded-xl
         border border-amber-200
         bg-amber-50
@@ -1794,43 +1832,43 @@ export function JobDetail() {
         flex items-center justify-center gap-2
         transition-colors cursor-pointer mt-1
       "
-                                                    >
-                                                        <SquareX size={13} />
-                                                        Cancel Job
-                                                    </button>
-                                                </DialogTrigger>
-                                                <DialogContent showCloseButton={false}>
-                                                    <DialogHeader>
-                                                        <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-500/15 flex items-center justify-center mb-1">
-                                                            <TriangleAlert size={18} className="text-amber-600 dark:text-amber-400" />
-                                                        </div>
-                                                        <DialogTitle>Cancel this job?</DialogTitle>
-                                                        <DialogDescription>
-                                                            {job?.title ? <>This cancels <span className="font-semibold text-foreground">{job.title}</span> and notifies</> : "This cancels the job and notifies"} any assigned workers. You can&apos;t unassign or re-publish a cancelled job.
-                                                        </DialogDescription>
-                                                    </DialogHeader>
-                                                    <div className="flex items-center justify-end w-full gap-2">
-                                                        <DialogClose asChild>
-                                                            <Button type="button" variant="outline" disabled={updateStatusMutation.isPending}>Cancel</Button>
-                                                        </DialogClose>
-                                                        <Button
-                                                            type="button"
-                                                            className="bg-amber-500 hover:bg-amber-600 text-white"
-                                                            size="lg"
-                                                            disabled={updateStatusMutation.isPending}
-                                                            onClick={() => updateStatusMutation.mutate("cancelled", { onSuccess: () => setCancelJobModalOpen(false) })}
                                                         >
-                                                            {updateStatusMutation.isPending && <Loader2 size={14} className="animate-spin" />}
-                                                            {updateStatusMutation.isPending ? "Cancelling…" : "Cancel Job"}
-                                                        </Button>
-                                                    </div>
-                                                </DialogContent>
-                                            </Dialog>
-                                        )}
-                                        <Dialog open={deleteJobModalOpen} onOpenChange={setDeleteJobModalOpen}>
-                                            <DialogTrigger asChild>
-                                                <button
-                                                    className="
+                                                            <SquareX size={13} />
+                                                            Cancel Job
+                                                        </button>
+                                                    </DialogTrigger>
+                                                    <DialogContent showCloseButton={false}>
+                                                        <DialogHeader>
+                                                            <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-500/15 flex items-center justify-center mb-1">
+                                                                <TriangleAlert size={18} className="text-amber-600 dark:text-amber-400" />
+                                                            </div>
+                                                            <DialogTitle>Cancel this job?</DialogTitle>
+                                                            <DialogDescription>
+                                                                {job?.title ? <>This cancels <span className="font-semibold text-foreground">{job.title}</span> and notifies</> : "This cancels the job and notifies"} any assigned workers. You can&apos;t unassign or re-publish a cancelled job.
+                                                            </DialogDescription>
+                                                        </DialogHeader>
+                                                        <div className="flex items-center justify-end w-full gap-2">
+                                                            <DialogClose asChild>
+                                                                <Button type="button" variant="outline" disabled={updateStatusMutation.isPending}>Cancel</Button>
+                                                            </DialogClose>
+                                                            <Button
+                                                                type="button"
+                                                                className="bg-amber-500 hover:bg-amber-600 text-white"
+                                                                size="lg"
+                                                                disabled={updateStatusMutation.isPending}
+                                                                onClick={() => updateStatusMutation.mutate("cancelled", { onSuccess: () => setCancelJobModalOpen(false) })}
+                                                            >
+                                                                {updateStatusMutation.isPending && <Loader2 size={14} className="animate-spin" />}
+                                                                {updateStatusMutation.isPending ? "Cancelling…" : "Cancel Job"}
+                                                            </Button>
+                                                        </div>
+                                                    </DialogContent>
+                                                </Dialog>
+                                            )}
+                                            <Dialog open={deleteJobModalOpen} onOpenChange={setDeleteJobModalOpen}>
+                                                <DialogTrigger asChild>
+                                                    <button
+                                                        className="
       flex-1 h-10 rounded-xl
       border border-red-200
       bg-red-50
@@ -1839,628 +1877,628 @@ export function JobDetail() {
       flex items-center justify-center gap-2
       transition-colors cursor-pointer mt-1
     "
-                                                >
-                                                    <Trash2 size={13} />
-                                                    Delete Job
-                                                </button>
-                                            </DialogTrigger>
-                                            <DialogContent showCloseButton={false}>
-                                                <DialogHeader>
-                                                    <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-500/15 flex items-center justify-center mb-1">
-                                                        <TriangleAlert size={18} className="text-red-600 dark:text-red-400" />
-                                                    </div>
-                                                    <DialogTitle>Delete this job?</DialogTitle>
-                                                    <DialogDescription>
-                                                        {job?.title ? <>This permanently deletes <span className="font-semibold text-foreground">{job.title}</span>,</> : "This permanently deletes the job,"} its attachments, and all assigned-worker records. This can&apos;t be undone.
-                                                    </DialogDescription>
-                                                </DialogHeader>
-                                                <div className="flex items-center justify-end w-full gap-2">
-                                                    <DialogClose asChild>
-                                                        <Button type="button" variant="outline" disabled={deleteJobMutation.isPending}>Cancel</Button>
-                                                    </DialogClose>
-                                                    <Button
-                                                        type="button"
-                                                        className="bg-red-500 hover:bg-red-600 text-white"
-                                                        size="lg"
-                                                        variant="destructive"
-                                                        disabled={deleteJobMutation.isPending}
-                                                        onClick={() => deleteJobMutation.mutate()}
                                                     >
-                                                        {deleteJobMutation.isPending && <Loader2 size={14} className="animate-spin" />}
-                                                        {deleteJobMutation.isPending ? "Deleting…" : "Delete Job"}
-                                                    </Button>
-                                                </div>
-                                            </DialogContent>
-                                        </Dialog>
-
-                                    </div>
-                                </>
-                            }
-                            {(job?.status === 'assigned' || job?.status === 'accepted' || job.status === 'draft') && (
-                                <button
-                                    onClick={() => onNavigate(`/jobs/${id}/edit?edit=assigned-workers#assigned-worker`, backLinkState(job.title))}
-                                    className="w-full h-11 rounded-xl bg-[var(--primary)] text-white text-sm font-bold  transition-colors flex items-center justify-center gap-2 shadow-sm shadow-[var(--primary)]/20"
-                                >
-                                    <Users size={14} /> Assign Workers
-                                </button>
-                            )}
-
-
-
-
-
-                        </div>
-                    </Card>
-
-                    {/* Assigned workers */}
-                    <Card className="overflow-hidden">
-                        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
-                            <div>
-                                <h3 className="text-sm font-semibold text-foreground">Assigned Workers</h3>
-                                <p className="text-xs text-muted-foreground mt-0.5">{assignedWorkers.length} assigned</p>
-                            </div>
-                            <button
-                                onClick={() => setShowAssignWorkersModal(true)}
-                                disabled={isJobLocked(job)}
-                                title={isJobLocked(job) ? "This job has already happened — who's assigned is locked" : undefined}
-                                className="h-7 px-2.5 rounded-lg bg-[var(--primary)]/10 text-[var(--primary)] text-xs font-semibold hover:bg-[var(--primary)]/20 transition-colors flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[var(--primary)]/10"
-                            >
-                                <Plus size={11} /> Add
-                            </button>
-                        </div>
-
-                        {assignedWorkers.length === 0 ? (
-                            <div className="px-5 py-8 text-center">
-                                <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center mx-auto mb-2">
-                                    <Users size={16} className="text-muted-foreground" />
-                                </div>
-                                <p className="text-xs text-muted-foreground font-medium">No workers assigned</p>
-                                <p className="text-[10px] text-muted-foreground mt-0.5">Add workers to this job</p>
-                            </div>
-                        ) : (
-                            <div className="divide-y divide-border">
-                                {assignedWorkers.map((w, i) => (
-                                    <div
-                                        key={w.email}
-                                        className="flex items-center gap-3 px-5 py-3.5 hover:bg-muted/60 transition-colors cursor-pointer group"
-                                        onClick={() => onNavigate(`/workers/${w.worker}/worker-profile`, backLinkState(job.title))}
-                                    >
-
-                                        {w.pendingApproval ? (
-                                            <Tooltip>
-                                                <TooltipContent className='bg-black'>
-                                                    Self-claimed — waiting on your approval
-                                                </TooltipContent>
-                                                <TooltipTrigger asChild>
-                                                    <div className="p-1 rounded-full bg-amber-50">
-                                                        <AlertCircle size={18} className='text-amber-500' />
-                                                    </div>
-                                                </TooltipTrigger>
-                                            </Tooltip>
-                                        ) : w.status === "completed" ? (
-                                            // Worker already clocked in and out — removing them now
-                                            // would silently drop a worked (and billable) shift from
-                                            // the job. No remove control here; unassign via the
-                                            // worker's profile/time logs if a correction is genuinely needed.
-                                            <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <div className="p-1 rounded-full" onClick={e => e.stopPropagation()}>
-                                                        <Lock size={16} className='text-slate-300' />
-                                                    </div>
-                                                </TooltipTrigger>
-                                                <TooltipContent className='bg-black'>
-                                                    <span className='font-black'>{w.fullname}</span> already completed this job — can't be removed
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        ) : (
-                                            <Tooltip>
-                                                <TooltipTrigger asChild
-                                                    onClick={e => {
-                                                        e.stopPropagation()
-                                                        removeWorkerMutation.mutate(w)
-                                                    }}
-                                                >
-                                                    <button
-                                                        disabled={removeWorkerMutation.isPending}
-                                                        className="p-1 cursor-pointer rounded-full hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                                                    >
-                                                        <X size={20} className='text-rose-400' />
+                                                        <Trash2 size={13} />
+                                                        Delete Job
                                                     </button>
-                                                </TooltipTrigger>
-                                                <TooltipContent className='bg-black'>
-                                                    Remove <span className='font-black '>{w.fullname}</span>  <br />
-                                                    from this job
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        )}
+                                                </DialogTrigger>
+                                                <DialogContent showCloseButton={false}>
+                                                    <DialogHeader>
+                                                        <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-500/15 flex items-center justify-center mb-1">
+                                                            <TriangleAlert size={18} className="text-red-600 dark:text-red-400" />
+                                                        </div>
+                                                        <DialogTitle>Delete this job?</DialogTitle>
+                                                        <DialogDescription>
+                                                            {job?.title ? <>This permanently deletes <span className="font-semibold text-foreground">{job.title}</span>,</> : "This permanently deletes the job,"} its attachments, and all assigned-worker records. This can&apos;t be undone.
+                                                        </DialogDescription>
+                                                    </DialogHeader>
+                                                    <div className="flex items-center justify-end w-full gap-2">
+                                                        <DialogClose asChild>
+                                                            <Button type="button" variant="outline" disabled={deleteJobMutation.isPending}>Cancel</Button>
+                                                        </DialogClose>
+                                                        <Button
+                                                            type="button"
+                                                            className="bg-red-500 hover:bg-red-600 text-white"
+                                                            size="lg"
+                                                            variant="destructive"
+                                                            disabled={deleteJobMutation.isPending}
+                                                            onClick={() => deleteJobMutation.mutate()}
+                                                        >
+                                                            {deleteJobMutation.isPending && <Loader2 size={14} className="animate-spin" />}
+                                                            {deleteJobMutation.isPending ? "Deleting…" : "Delete Job"}
+                                                        </Button>
+                                                    </div>
+                                                </DialogContent>
+                                            </Dialog>
 
-                                        <Avatar initials={w.fullname?.slice(0, 2)} size="sm" index={i} src={w.profilePhoto?.url} />
-                                        <div className="flex-1 min-w-0">
-                                            <p className="text-sm font-medium text-foreground group-hover:text-blue-700 transition-colors">{w.fullname}</p>
-                                            <p className="text-[10px] text-muted-foreground">{w.email}</p>
-                                            {w.payRateIsCustom && (
-                                                <span className="inline-block mt-1 text-[10px] font-semibold rounded-full px-2 py-0.5 bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-200 tabular-nums">
-                                                    {formatCurrency(w.payRate ?? 0)}/hr · own rate
-                                                </span>
-                                            )}
-                                            {(() => {
-                                                // Taker of another worker's offered shift — approving
-                                                // their claim also takes the giver off this job.
-                                                if (w.giveawayFrom && w.pendingApproval) {
-                                                    const giver = assignedWorkers.find(g => g._id === w.giveawayFrom)
-                                                    return (
-                                                        <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-600 text-[10px] font-semibold">
-                                                            <Repeat2 size={10} />
-                                                            Taking over from {giver?.fullname ?? "another worker"} — approving removes them
-                                                        </span>
-                                                    )
-                                                }
-                                                if (w.giveawayOfferedAt && w.status === "accepted") {
-                                                    return (
-                                                        <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-600 text-[10px] font-semibold">
-                                                            <Repeat2 size={10} />
-                                                            {w.giveawayTakenBy ? "Handover awaiting your approval" : "Offering this shift to others"}
-                                                        </span>
-                                                    )
-                                                }
-                                                return null
-                                            })()}
                                         </div>
-                                        {w.pendingApproval ? (
-                                            <div className="flex items-center gap-1.5">
-                                                <button
-                                                    onClick={e => {
-                                                        e.stopPropagation()
-                                                        reviewClaimMutation.mutate({ assignmentId: w._id!, approve: true })
-                                                    }}
-                                                    disabled={reviewClaimMutation.isPending}
-                                                    className="h-7 px-2.5 rounded-lg bg-emerald-50 text-emerald-600 text-xs font-semibold hover:bg-emerald-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                                                >
-                                                    Approve
-                                                </button>
-                                                <button
-                                                    onClick={e => {
-                                                        e.stopPropagation()
-                                                        reviewClaimMutation.mutate({ assignmentId: w._id!, approve: false })
-                                                    }}
-                                                    disabled={reviewClaimMutation.isPending}
-                                                    className="h-7 px-2.5 rounded-lg bg-rose-50 text-rose-500 text-xs font-semibold hover:bg-rose-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                                                >
-                                                    Decline
-                                                </button>
-                                            </div>
-                                        ) : (
-                                            <div className="flex items-center gap-2">
-                                                <StatusBadge status={w.status} />
-                                                <ChevronLeft size={12} className="text-slate-300 rotate-180" />
-                                            </div>
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </Card>
-
-                    {/* Clock-in Policy */}
-                    <Card className="overflow-hidden border-border/80 shadow-sm">
-                        {/* Header */}
-                        <div className="flex items-start justify-between gap-4 p-5 pb-4">
-                            <div className="flex items-start gap-3">
-                                <div
-                                    className={cn(
-                                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
-                                        job?.geofenceMode === "enforce"
-                                            ? "bg-emerald-50 text-emerald-600"
-                                            : job?.geofenceMode === "warn"
-                                                ? "bg-amber-50 text-amber-600"
-                                                : job?.geofenceMode === "off"
-                                                    ? "bg-muted text-muted-foreground"
-                                                    : "bg-blue-50 text-blue-600"
-                                    )}
-                                >
-                                    <MapPin size={17} />
-                                </div>
-
-                                <div>
-                                    <h3 className="text-sm font-semibold text-foreground">
-                                        Clock-in Policy
-                                    </h3>
-
-                                    <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                                        Control where workers are allowed to clock in
-                                    </p>
-                                </div>
-                            </div>
-
-                            <Popover
-                                open={geofenceEditOpen}
-                                onOpenChange={openGeofenceEditor}
-                            >
-                                <PopoverTrigger asChild>
+                                    </>
+                                }
+                                {(job?.status === 'assigned' || job?.status === 'accepted' || job.status === 'draft') && (
                                     <button
-                                        type="button"
-                                        className="
+                                        onClick={() => onNavigate(`/jobs/${id}/edit?edit=assigned-workers#assigned-worker`, backLinkState(job.title))}
+                                        className="w-full h-11 rounded-xl bg-[var(--primary)] text-white text-sm font-bold  transition-colors flex items-center justify-center gap-2 shadow-sm shadow-[var(--primary)]/20"
+                                    >
+                                        <Users size={14} /> Assign Workers
+                                    </button>
+                                )}
+
+
+
+
+
+                            </div>
+                        </Card>
+
+                        {/* Assigned workers */}
+                        <Card className="overflow-hidden">
+                            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--border)]">
+                                <div>
+                                    <h3 className="text-sm font-semibold text-foreground">Assigned Workers</h3>
+                                    <p className="text-xs text-muted-foreground mt-0.5">{assignedWorkers.length} assigned</p>
+                                </div>
+                                <button
+                                    onClick={() => setShowAssignWorkersModal(true)}
+                                    disabled={isJobLocked(job)}
+                                    title={isJobLocked(job) ? "This job has already happened — who's assigned is locked" : undefined}
+                                    className="h-7 px-2.5 rounded-lg bg-[var(--primary)]/10 text-[var(--primary)] text-xs font-semibold hover:bg-[var(--primary)]/20 transition-colors flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[var(--primary)]/10"
+                                >
+                                    <Plus size={11} /> Add
+                                </button>
+                            </div>
+
+                            {assignedWorkers.length === 0 ? (
+                                <div className="px-5 py-8 text-center">
+                                    <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center mx-auto mb-2">
+                                        <Users size={16} className="text-muted-foreground" />
+                                    </div>
+                                    <p className="text-xs text-muted-foreground font-medium">No workers assigned</p>
+                                    <p className="text-[10px] text-muted-foreground mt-0.5">Add workers to this job</p>
+                                </div>
+                            ) : (
+                                <div className="divide-y divide-border">
+                                    {assignedWorkers.map((w, i) => (
+                                        <div
+                                            key={w.email}
+                                            className="flex items-center gap-3 px-5 py-3.5 hover:bg-muted/60 transition-colors cursor-pointer group"
+                                            onClick={() => onNavigate(`/workers/${w.worker}/worker-profile`, backLinkState(job.title))}
+                                        >
+
+                                            {w.pendingApproval ? (
+                                                <Tooltip>
+                                                    <TooltipContent className='bg-black'>
+                                                        Self-claimed — waiting on your approval
+                                                    </TooltipContent>
+                                                    <TooltipTrigger asChild>
+                                                        <div className="p-1 rounded-full bg-amber-50">
+                                                            <AlertCircle size={18} className='text-amber-500' />
+                                                        </div>
+                                                    </TooltipTrigger>
+                                                </Tooltip>
+                                            ) : w.status === "completed" ? (
+                                                // Worker already clocked in and out — removing them now
+                                                // would silently drop a worked (and billable) shift from
+                                                // the job. No remove control here; unassign via the
+                                                // worker's profile/time logs if a correction is genuinely needed.
+                                                <Tooltip>
+                                                    <TooltipTrigger asChild>
+                                                        <div className="p-1 rounded-full" onClick={e => e.stopPropagation()}>
+                                                            <Lock size={16} className='text-slate-300' />
+                                                        </div>
+                                                    </TooltipTrigger>
+                                                    <TooltipContent className='bg-black'>
+                                                        <span className='font-black'>{w.fullname}</span> already completed this job — can't be removed
+                                                    </TooltipContent>
+                                                </Tooltip>
+                                            ) : (
+                                                <Tooltip>
+                                                    <TooltipTrigger asChild
+                                                        onClick={e => {
+                                                            e.stopPropagation()
+                                                            removeWorkerMutation.mutate(w)
+                                                        }}
+                                                    >
+                                                        <button
+                                                            disabled={removeWorkerMutation.isPending}
+                                                            className="p-1 cursor-pointer rounded-full hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                                        >
+                                                            <X size={20} className='text-rose-400' />
+                                                        </button>
+                                                    </TooltipTrigger>
+                                                    <TooltipContent className='bg-black'>
+                                                        Remove <span className='font-black '>{w.fullname}</span>  <br />
+                                                        from this job
+                                                    </TooltipContent>
+                                                </Tooltip>
+                                            )}
+
+                                            <Avatar initials={w.fullname?.slice(0, 2)} size="sm" index={i} src={w.profilePhoto?.url} />
+                                            <div className="flex-1 min-w-0">
+                                                <p className="text-sm font-medium text-foreground group-hover:text-blue-700 transition-colors">{w.fullname}</p>
+                                                <p className="text-[10px] text-muted-foreground">{w.email}</p>
+                                                {w.payRateIsCustom && (
+                                                    <span className="inline-block mt-1 text-[10px] font-semibold rounded-full px-2 py-0.5 bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-200 tabular-nums">
+                                                        {formatCurrency(w.payRate ?? 0)}/hr · own rate
+                                                    </span>
+                                                )}
+                                                {(() => {
+                                                    // Taker of another worker's offered shift — approving
+                                                    // their claim also takes the giver off this job.
+                                                    if (w.giveawayFrom && w.pendingApproval) {
+                                                        const giver = assignedWorkers.find(g => g._id === w.giveawayFrom)
+                                                        return (
+                                                            <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-600 text-[10px] font-semibold">
+                                                                <Repeat2 size={10} />
+                                                                Taking over from {giver?.fullname ?? "another worker"} — approving removes them
+                                                            </span>
+                                                        )
+                                                    }
+                                                    if (w.giveawayOfferedAt && w.status === "accepted") {
+                                                        return (
+                                                            <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-600 text-[10px] font-semibold">
+                                                                <Repeat2 size={10} />
+                                                                {w.giveawayTakenBy ? "Handover awaiting your approval" : "Offering this shift to others"}
+                                                            </span>
+                                                        )
+                                                    }
+                                                    return null
+                                                })()}
+                                            </div>
+                                            {w.pendingApproval ? (
+                                                <div className="flex items-center gap-1.5">
+                                                    <button
+                                                        onClick={e => {
+                                                            e.stopPropagation()
+                                                            reviewClaimMutation.mutate({ assignmentId: w._id!, approve: true })
+                                                        }}
+                                                        disabled={reviewClaimMutation.isPending}
+                                                        className="h-7 px-2.5 rounded-lg bg-emerald-50 text-emerald-600 text-xs font-semibold hover:bg-emerald-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    >
+                                                        Approve
+                                                    </button>
+                                                    <button
+                                                        onClick={e => {
+                                                            e.stopPropagation()
+                                                            reviewClaimMutation.mutate({ assignmentId: w._id!, approve: false })
+                                                        }}
+                                                        disabled={reviewClaimMutation.isPending}
+                                                        className="h-7 px-2.5 rounded-lg bg-rose-50 text-rose-500 text-xs font-semibold hover:bg-rose-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    >
+                                                        Decline
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <div className="flex items-center gap-2">
+                                                    <StatusBadge status={w.status} />
+                                                    <ChevronLeft size={12} className="text-slate-300 rotate-180" />
+                                                </div>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </Card>
+
+                        {/* Clock-in Policy */}
+                        <Card className="overflow-hidden border-border/80 shadow-sm">
+                            {/* Header */}
+                            <div className="flex items-start justify-between gap-4 p-5 pb-4">
+                                <div className="flex items-start gap-3">
+                                    <div
+                                        className={cn(
+                                            "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
+                                            job?.geofenceMode === "enforce"
+                                                ? "bg-emerald-50 text-emerald-600"
+                                                : job?.geofenceMode === "warn"
+                                                    ? "bg-amber-50 text-amber-600"
+                                                    : job?.geofenceMode === "off"
+                                                        ? "bg-muted text-muted-foreground"
+                                                        : "bg-blue-50 text-blue-600"
+                                        )}
+                                    >
+                                        <MapPin size={17} />
+                                    </div>
+
+                                    <div>
+                                        <h3 className="text-sm font-semibold text-foreground">
+                                            Clock-in Policy
+                                        </h3>
+
+                                        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                                            Control where workers are allowed to clock in
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <Popover
+                                    open={geofenceEditOpen}
+                                    onOpenChange={openGeofenceEditor}
+                                >
+                                    <PopoverTrigger asChild>
+                                        <button
+                                            type="button"
+                                            className="
             inline-flex h-8 items-center gap-1.5 rounded-lg
             border border-border bg-card px-2.5
             text-xs font-semibold text-muted-foreground
             shadow-sm transition-all
             hover:border-slate-300 hover:bg-muted hover:text-foreground
           "
+                                        >
+                                            <Pencil size={12} />
+                                            Edit
+                                        </button>
+                                    </PopoverTrigger>
+
+                                    <PopoverContent
+                                        align="end"
+                                        className="w-[340px] rounded-xl border-border p-0 shadow-xl"
                                     >
-                                        <Pencil size={12} />
-                                        Edit
-                                    </button>
-                                </PopoverTrigger>
+                                        {/* Popover heading */}
+                                        <div className="border-b border-border px-4 py-3.5">
+                                            <h4 className="text-sm font-semibold text-foreground">
+                                                Clock-in location
+                                            </h4>
 
-                                <PopoverContent
-                                    align="end"
-                                    className="w-[340px] rounded-xl border-border p-0 shadow-xl"
-                                >
-                                    {/* Popover heading */}
-                                    <div className="border-b border-border px-4 py-3.5">
-                                        <h4 className="text-sm font-semibold text-foreground">
-                                            Clock-in location
-                                        </h4>
+                                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                                Choose how location should affect clock-in.
+                                            </p>
+                                        </div>
 
-                                        <p className="mt-0.5 text-xs text-muted-foreground">
-                                            Choose how location should affect clock-in.
-                                        </p>
-                                    </div>
+                                        <div className="space-y-2 p-4">
+                                            {[
+                                                {
+                                                    value: "",
+                                                    label: "Use company default",
+                                                    description:
+                                                        "Follow the company's standard clock-in policy.",
+                                                    icon: Building2,
+                                                },
+                                                {
+                                                    value: "off",
+                                                    label: "No location check",
+                                                    description:
+                                                        "Workers can clock in from any location.",
+                                                    icon: MapPinOff,
+                                                },
+                                                {
+                                                    value: "warn",
+                                                    label: "Record and flag",
+                                                    description:
+                                                        "Allow clock-in but flag workers outside the radius.",
+                                                    icon: TriangleAlert,
+                                                },
+                                                {
+                                                    value: "enforce",
+                                                    label: "Require them on site",
+                                                    description:
+                                                        "Block clock-in when workers are outside the radius.",
+                                                    icon: ShieldCheck,
+                                                },
+                                            ].map((opt) => {
+                                                const Icon = opt.icon;
+                                                const selected = geofenceModeInput === opt.value;
 
-                                    <div className="space-y-2 p-4">
-                                        {[
-                                            {
-                                                value: "",
-                                                label: "Use company default",
-                                                description:
-                                                    "Follow the company's standard clock-in policy.",
-                                                icon: Building2,
-                                            },
-                                            {
-                                                value: "off",
-                                                label: "No location check",
-                                                description:
-                                                    "Workers can clock in from any location.",
-                                                icon: MapPinOff,
-                                            },
-                                            {
-                                                value: "warn",
-                                                label: "Record and flag",
-                                                description:
-                                                    "Allow clock-in but flag workers outside the radius.",
-                                                icon: TriangleAlert,
-                                            },
-                                            {
-                                                value: "enforce",
-                                                label: "Require them on site",
-                                                description:
-                                                    "Block clock-in when workers are outside the radius.",
-                                                icon: ShieldCheck,
-                                            },
-                                        ].map((opt) => {
-                                            const Icon = opt.icon;
-                                            const selected = geofenceModeInput === opt.value;
-
-                                            return (
-                                                <button
-                                                    key={opt.value}
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setGeofenceModeInput(
-                                                            opt.value as typeof geofenceModeInput
-                                                        )
-                                                    }
-                                                    className={cn(
-                                                        `
+                                                return (
+                                                    <button
+                                                        key={opt.value}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setGeofenceModeInput(
+                                                                opt.value as typeof geofenceModeInput
+                                                            )
+                                                        }
+                                                        className={cn(
+                                                            `
                     flex w-full items-start gap-3 rounded-xl border
                     px-3 py-3 text-left transition-all
                   `,
-                                                        selected
-                                                            ? "border-[var(--primary)] bg-[var(--primary)]/[0.04] ring-1 ring-[var(--primary)]/10"
-                                                            : "border-border hover:border-slate-300 hover:bg-muted/70"
-                                                    )}
-                                                >
-                                                    <div
-                                                        className={cn(
-                                                            "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
                                                             selected
-                                                                ? "bg-[var(--primary)] text-white"
-                                                                : "bg-muted text-muted-foreground"
+                                                                ? "border-[var(--primary)] bg-[var(--primary)]/[0.04] ring-1 ring-[var(--primary)]/10"
+                                                                : "border-border hover:border-slate-300 hover:bg-muted/70"
                                                         )}
                                                     >
-                                                        <Icon size={15} />
-                                                    </div>
+                                                        <div
+                                                            className={cn(
+                                                                "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+                                                                selected
+                                                                    ? "bg-[var(--primary)] text-white"
+                                                                    : "bg-muted text-muted-foreground"
+                                                            )}
+                                                        >
+                                                            <Icon size={15} />
+                                                        </div>
 
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="flex items-center justify-between gap-2">
-                                                            <p
-                                                                className={cn(
-                                                                    "text-sm font-medium",
-                                                                    selected
-                                                                        ? "text-foreground"
-                                                                        : "text-foreground"
-                                                                )}
-                                                            >
-                                                                {opt.label}
-                                                            </p>
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <p
+                                                                    className={cn(
+                                                                        "text-sm font-medium",
+                                                                        selected
+                                                                            ? "text-foreground"
+                                                                            : "text-foreground"
+                                                                    )}
+                                                                >
+                                                                    {opt.label}
+                                                                </p>
 
-                                                            <div
-                                                                className={cn(
-                                                                    `
+                                                                <div
+                                                                    className={cn(
+                                                                        `
                           flex h-4 w-4 shrink-0 items-center
                           justify-center rounded-full border
                         `,
-                                                                    selected
-                                                                        ? "border-[var(--primary)] bg-[var(--primary)]"
-                                                                        : "border-slate-300"
-                                                                )}
-                                                            >
-                                                                {selected && (
-                                                                    <Check
-                                                                        size={10}
-                                                                        strokeWidth={3}
-                                                                        className="text-white"
-                                                                    />
-                                                                )}
+                                                                        selected
+                                                                            ? "border-[var(--primary)] bg-[var(--primary)]"
+                                                                            : "border-slate-300"
+                                                                    )}
+                                                                >
+                                                                    {selected && (
+                                                                        <Check
+                                                                            size={10}
+                                                                            strokeWidth={3}
+                                                                            className="text-white"
+                                                                        />
+                                                                    )}
+                                                                </div>
                                                             </div>
-                                                        </div>
 
-                                                        <p className="mt-0.5 pr-3 text-xs leading-4 text-muted-foreground">
-                                                            {opt.description}
-                                                        </p>
-                                                    </div>
-                                                </button>
-                                            );
-                                        })}
-
-                                        {/* Radius */}
-                                        {geofenceModeInput &&
-                                            geofenceModeInput !== "off" && (
-                                                <div className="mt-4 rounded-xl bg-muted p-3.5">
-                                                    <div className="mb-2 flex items-center justify-between">
-                                                        <div>
-                                                            <p className="text-xs font-semibold text-foreground">
-                                                                Allowed radius
-                                                            </p>
-
-                                                            <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                                                Distance from the job location
+                                                            <p className="mt-0.5 pr-3 text-xs leading-4 text-muted-foreground">
+                                                                {opt.description}
                                                             </p>
                                                         </div>
+                                                    </button>
+                                                );
+                                            })}
 
-                                                        <span className="rounded-md bg-card px-2 py-1 text-xs font-semibold text-foreground shadow-sm ring-1 ring-slate-200">
-                                                            {geofenceRadiusInput} m
-                                                        </span>
+                                            {/* Radius */}
+                                            {geofenceModeInput &&
+                                                geofenceModeInput !== "off" && (
+                                                    <div className="mt-4 rounded-xl bg-muted p-3.5">
+                                                        <div className="mb-2 flex items-center justify-between">
+                                                            <div>
+                                                                <p className="text-xs font-semibold text-foreground">
+                                                                    Allowed radius
+                                                                </p>
+
+                                                                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                                                    Distance from the job location
+                                                                </p>
+                                                            </div>
+
+                                                            <span className="rounded-md bg-card px-2 py-1 text-xs font-semibold text-foreground shadow-sm ring-1 ring-slate-200">
+                                                                {geofenceRadiusInput} m
+                                                            </span>
+                                                        </div>
+
+                                                        <Input
+                                                            type="number"
+                                                            min={25}
+                                                            max={5000}
+                                                            step={25}
+                                                            value={geofenceRadiusInput}
+                                                            onChange={(e) =>
+                                                                setGeofenceRadiusInput(
+                                                                    Number(e.target.value)
+                                                                )
+                                                            }
+                                                            className="h-9 bg-card"
+                                                        />
                                                     </div>
+                                                )}
+                                        </div>
 
-                                                    <Input
-                                                        type="number"
-                                                        min={25}
-                                                        max={5000}
-                                                        step={25}
-                                                        value={geofenceRadiusInput}
-                                                        onChange={(e) =>
-                                                            setGeofenceRadiusInput(
-                                                                Number(e.target.value)
-                                                            )
-                                                        }
-                                                        className="h-9 bg-card"
-                                                    />
-                                                </div>
-                                            )}
-                                    </div>
-
-                                    {/* Actions */}
-                                    <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/50 px-4 py-3">
-                                        <button
-                                            type="button"
-                                            onClick={() => setGeofenceEditOpen(false)}
-                                            className="
+                                        {/* Actions */}
+                                        <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/50 px-4 py-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => setGeofenceEditOpen(false)}
+                                                className="
               h-9 rounded-lg px-3
               text-xs font-semibold text-muted-foreground
               transition-colors hover:bg-muted
             "
-                                        >
-                                            Cancel
-                                        </button>
+                                            >
+                                                Cancel
+                                            </button>
 
-                                        <button
-                                            type="button"
-                                            onClick={() => updateGeofenceMutation.mutate()}
-                                            disabled={updateGeofenceMutation.isPending}
-                                            className="
+                                            <button
+                                                type="button"
+                                                onClick={() => updateGeofenceMutation.mutate()}
+                                                disabled={updateGeofenceMutation.isPending}
+                                                className="
               h-9 rounded-lg bg-[var(--primary)] px-4
               text-xs font-semibold text-white
               transition-colors
               hover:bg-primary/90
               disabled:cursor-not-allowed disabled:opacity-60
             "
-                                        >
-                                            {updateGeofenceMutation.isPending
-                                                ? "Saving..."
-                                                : "Save changes"}
-                                        </button>
-                                    </div>
-                                </PopoverContent>
-                            </Popover>
-                        </div>
+                                            >
+                                                {updateGeofenceMutation.isPending
+                                                    ? "Saving..."
+                                                    : "Save changes"}
+                                            </button>
+                                        </div>
+                                    </PopoverContent>
+                                </Popover>
+                            </div>
 
-                        {/* Current policy */}
-                        <div className="border-t border-border bg-muted/60 px-5 py-4">
-                            {job?.geofenceMode === "enforce" ? (
-                                <div className="flex items-center justify-between gap-4">
-                                    <div className="flex items-center gap-2">
-                                        <span className="relative flex h-2 w-2">
-                                            <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-40" />
-                                            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                            {/* Current policy */}
+                            <div className="border-t border-border bg-muted/60 px-5 py-4">
+                                {job?.geofenceMode === "enforce" ? (
+                                    <div className="flex items-center justify-between gap-4">
+                                        <div className="flex items-center gap-2">
+                                            <span className="relative flex h-2 w-2">
+                                                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-40" />
+                                                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                                            </span>
+
+                                            <div>
+                                                <p className="text-sm font-semibold text-foreground">
+                                                    On-site required
+                                                </p>
+
+                                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                                    Workers outside the allowed area cannot clock in.
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <span className="shrink-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground shadow-sm">
+                                            {job.geofenceRadiusMeters ?? 150} m
                                         </span>
-
-                                        <div>
-                                            <p className="text-sm font-semibold text-foreground">
-                                                On-site required
-                                            </p>
-
-                                            <p className="mt-0.5 text-xs text-muted-foreground">
-                                                Workers outside the allowed area cannot clock in.
-                                            </p>
-                                        </div>
                                     </div>
+                                ) : job?.geofenceMode === "warn" ? (
+                                    <div className="flex items-center justify-between gap-4">
+                                        <div className="flex items-center gap-2">
+                                            <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
 
-                                    <span className="shrink-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground shadow-sm">
-                                        {job.geofenceRadiusMeters ?? 150} m
-                                    </span>
-                                </div>
-                            ) : job?.geofenceMode === "warn" ? (
-                                <div className="flex items-center justify-between gap-4">
+                                            <div>
+                                                <p className="text-sm font-semibold text-foreground">
+                                                    Record & flag
+                                                </p>
+
+                                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                                    Out-of-range clock-ins are allowed but flagged for review.
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <span className="shrink-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground shadow-sm">
+                                            {job.geofenceRadiusMeters ?? 150} m
+                                        </span>
+                                    </div>
+                                ) : job?.geofenceMode === "off" ? (
                                     <div className="flex items-center gap-2">
-                                        <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                                        <span className="h-2 w-2 shrink-0 rounded-full bg-slate-400" />
 
                                         <div>
                                             <p className="text-sm font-semibold text-foreground">
-                                                Record & flag
+                                                Location check disabled
                                             </p>
 
                                             <p className="mt-0.5 text-xs text-muted-foreground">
-                                                Out-of-range clock-ins are allowed but flagged for review.
+                                                Workers can clock in regardless of their location.
                                             </p>
                                         </div>
                                     </div>
+                                ) : (
+                                    <div className="flex items-center gap-2">
+                                        <span className="h-2 w-2 shrink-0 rounded-full bg-blue-500" />
 
-                                    <span className="shrink-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground shadow-sm">
-                                        {job.geofenceRadiusMeters ?? 150} m
-                                    </span>
-                                </div>
-                            ) : job?.geofenceMode === "off" ? (
-                                <div className="flex items-center gap-2">
-                                    <span className="h-2 w-2 shrink-0 rounded-full bg-slate-400" />
+                                        <div>
+                                            <p className="text-sm font-semibold text-foreground">
+                                                Company default
+                                            </p>
 
-                                    <div>
-                                        <p className="text-sm font-semibold text-foreground">
-                                            Location check disabled
-                                        </p>
-
-                                        <p className="mt-0.5 text-xs text-muted-foreground">
-                                            Workers can clock in regardless of their location.
-                                        </p>
+                                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                                This job follows your company's default clock-in policy.
+                                            </p>
+                                        </div>
                                     </div>
-                                </div>
-                            ) : (
-                                <div className="flex items-center gap-2">
-                                    <span className="h-2 w-2 shrink-0 rounded-full bg-blue-500" />
-
-                                    <div>
-                                        <p className="text-sm font-semibold text-foreground">
-                                            Company default
-                                        </p>
-
-                                        <p className="mt-0.5 text-xs text-muted-foreground">
-                                            This job follows your company's default clock-in policy.
-                                        </p>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </Card>
+                                )}
+                            </div>
+                        </Card>
                     </div>
 
                     <div className={tabSection("pay")}>
-                    {/* Hours at a glance */}
-                    <Card className="p-5">
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 className="text-sm font-semibold text-foreground">Hours</h3>
-                            {pendingOvertimeWorkers.length > 0
-                                ? <span className="text-[10px] font-semibold text-amber-700 bg-amber-100 px-2 py-1 rounded-full">Review needed</span>
-                                : job.status === "completed" && <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-1 rounded-full">Approved</span>}
-                        </div>
-                        <div className="grid grid-cols-2 gap-2.5">
-                            {[
-                                { label: "Scheduled", value: `${formatDuration(job.minutes)}${assignedWorkers.length > 1 ? " each" : ""}` },
-                                { label: "Clocked", value: totalMinutes > 0 ? formatDuration(totalMinutes) : "—" },
-                                { label: "Approved (paid)", value: approvedTotal != null ? formatDuration(approvedTotal) : "—" },
-                                { label: "Overtime", value: overtimeTotal > 0 ? formatDuration(overtimeTotal) : "—" },
-                            ].map(t => (
-                                <div key={t.label} className="rounded-xl bg-muted/60 border border-[var(--border)] px-3 py-2.5">
-                                    <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide">{t.label}</p>
-                                    <p className="text-sm font-bold text-foreground mt-0.5 mono">{t.value}</p>
-                                </div>
-                            ))}
-                        </div>
-                    </Card>
-                    {/* Cost estimate */}
-                    <Card className="p-5">
-                        <h3 className="text-sm font-semibold text-foreground mb-4">Cost Summary</h3>
-                        <div className="flex flex-col gap-2.5">
-                            {[
-                                { label: 'Workers', value: `${assignedWorkers.length}` },
-                                { label: assignedWorkers.some(w => w.payRateIsCustom) ? 'Default pay rate' : 'Pay Rate', value: job?.payRate ? `${formatCurrency(job.payRate)}/hr` : '—' },
-                                {
-                                    label: 'Charge Rate',
-                                    value: job?.chargeType === 'fixed'
-                                        ? `${formatCurrency(job?.chargeAmount ?? 0)} (fixed)`
-                                        : job?.chargeRate ? `${formatCurrency(job.chargeRate)}/hr` : '—',
-                                },
-                                { label: 'Hours each', value: formatDuration(job?.minutes) },
-                                { label: 'Total hours', value: formatDuration(totalMinutes) },
-                                { label: 'Rate (avg actual)', value: avgRate ? `${formatCurrency(avgRate)}/hr` : '—' },
-                            ].map(r => (
-                                <div key={r.label} className="flex items-center justify-between">
-                                    <p className="text-xs text-muted-foreground">{r.label}</p>
-                                    <p className="text-xs font-semibold text-foreground mono">{r.value}</p>
-                                </div>
-                            ))}
-                            <Divider className="my-1" />
-                            <div className="flex items-center justify-between">
-                                <p className="text-sm font-bold text-foreground">Estimated Cost</p>
-                                <p className="text-base font-bold text-foreground mono">{formatCurrency(estimatedCost)}</p>
+                        {/* Hours at a glance */}
+                        <Card className="p-5">
+                            <div className="flex items-center justify-between mb-4">
+                                <h3 className="text-sm font-semibold text-foreground">Hours</h3>
+                                {pendingOvertimeWorkers.length > 0
+                                    ? <span className="text-[10px] font-semibold text-amber-700 bg-amber-100 px-2 py-1 rounded-full">Review needed</span>
+                                    : job.status === "completed" && <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-1 rounded-full">Approved</span>}
                             </div>
-                            {estimatedCharge != null && (
+                            <div className="grid grid-cols-2 gap-2.5">
+                                {[
+                                    { label: "Scheduled", value: `${formatDuration(job.minutes)}${assignedWorkers.length > 1 ? " each" : ""}` },
+                                    { label: "Clocked", value: totalMinutes > 0 ? formatDuration(totalMinutes) : "—" },
+                                    { label: "Approved (paid)", value: approvedTotal != null ? formatDuration(approvedTotal) : "—" },
+                                    { label: "Overtime", value: overtimeTotal > 0 ? formatDuration(overtimeTotal) : "—" },
+                                ].map(t => (
+                                    <div key={t.label} className="rounded-xl bg-muted/60 border border-[var(--border)] px-3 py-2.5">
+                                        <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide">{t.label}</p>
+                                        <p className="text-sm font-bold text-foreground mt-0.5 mono">{t.value}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </Card>
+                        {/* Cost estimate */}
+                        <Card className="p-5">
+                            <h3 className="text-sm font-semibold text-foreground mb-4">Cost Summary</h3>
+                            <div className="flex flex-col gap-2.5">
+                                {[
+                                    { label: 'Workers', value: `${assignedWorkers.length}` },
+                                    { label: assignedWorkers.some(w => w.payRateIsCustom) ? 'Default pay rate' : 'Pay Rate', value: job?.payRate ? `${formatCurrency(job.payRate)}/hr` : '—' },
+                                    {
+                                        label: 'Charge Rate',
+                                        value: job?.chargeType === 'fixed'
+                                            ? `${formatCurrency(job?.chargeAmount ?? 0)} (fixed)`
+                                            : job?.chargeRate ? `${formatCurrency(job.chargeRate)}/hr` : '—',
+                                    },
+                                    { label: 'Hours each', value: formatDuration(job?.minutes) },
+                                    { label: 'Total hours', value: formatDuration(totalMinutes) },
+                                    { label: 'Rate (avg actual)', value: avgRate ? `${formatCurrency(avgRate)}/hr` : '—' },
+                                ].map(r => (
+                                    <div key={r.label} className="flex items-center justify-between">
+                                        <p className="text-xs text-muted-foreground">{r.label}</p>
+                                        <p className="text-xs font-semibold text-foreground mono">{r.value}</p>
+                                    </div>
+                                ))}
+                                <Divider className="my-1" />
                                 <div className="flex items-center justify-between">
-                                    <p className="text-xs text-muted-foreground">Est. client charge</p>
-                                    <p className="text-xs font-semibold text-foreground mono">{formatCurrency(estimatedCharge)}</p>
+                                    <p className="text-sm font-bold text-foreground">Estimated Cost</p>
+                                    <p className="text-base font-bold text-foreground mono">{formatCurrency(estimatedCost)}</p>
                                 </div>
-                            )}
-                            {estimatedMargin != null && (
-                                <div className="flex items-center justify-between">
-                                    <p className="text-xs font-semibold text-foreground">Est. margin</p>
-                                    <p className={cn("text-sm font-bold mono", estimatedMargin >= 0 ? "text-emerald-700" : "text-rose-600")}>
-                                        {formatCurrency(estimatedMargin)}{estimatedCharge ? ` · ${Math.round((estimatedMargin / estimatedCharge) * 100)}%` : ""}
-                                    </p>
-                                </div>
-                            )}
-                        </div>
-                    </Card>
+                                {estimatedCharge != null && (
+                                    <div className="flex items-center justify-between">
+                                        <p className="text-xs text-muted-foreground">Est. client charge</p>
+                                        <p className="text-xs font-semibold text-foreground mono">{formatCurrency(estimatedCharge)}</p>
+                                    </div>
+                                )}
+                                {estimatedMargin != null && (
+                                    <div className="flex items-center justify-between">
+                                        <p className="text-xs font-semibold text-foreground">Est. margin</p>
+                                        <p className={cn("text-sm font-bold mono", estimatedMargin >= 0 ? "text-emerald-700" : "text-rose-600")}>
+                                            {formatCurrency(estimatedMargin)}{estimatedCharge ? ` · ${Math.round((estimatedMargin / estimatedCharge) * 100)}%` : ""}
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                        </Card>
                     </div>
 
                     <div className={tabSection("activity")}>
-                    {/* Progress — what's happened, and what's next */}
-                    <Card className="p-5">
-                        <h3 className="text-sm font-semibold text-foreground mb-3">Progress</h3>
-                        {job.status === "cancelled" ? (
-                            <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-3 dark:bg-red-500/10 dark:border-red-500/30">
-                                <XCircle size={15} /> This job was cancelled{firstOf("job_cancelled") ? ` on ${dayjs(firstOf("job_cancelled")).format("D MMM, HH:mm")}` : ""}.
-                            </div>
-                        ) : (
-                            <ol className="relative pl-6">
-                                <span className="absolute left-[7px] top-2 bottom-2 w-px bg-[var(--border)]" />
-                                {progressSteps.map((s, i) => (
-                                    <li key={s.label} className="relative flex items-center justify-between gap-3 py-1.5">
-                                        <span className={cn(
-                                            "absolute -left-6 top-1/2 -translate-y-1/2 size-[15px] rounded-full border-2 bg-card flex items-center justify-center",
-                                            s.done ? "bg-emerald-500 border-emerald-500" : i === nextStepIndex ? "border-[var(--primary)]" : "border-slate-300"
-                                        )}>
-                                            {s.done && <Check size={9} className="text-white" strokeWidth={3} />}
-                                        </span>
-                                        <span className={cn("text-sm", s.done ? "text-foreground" : i === nextStepIndex ? "font-semibold text-foreground" : "text-muted-foreground")}>
-                                            {s.label}
-                                        </span>
-                                        {s.action ?? (s.done && s.at && (
-                                            <span className="text-xs text-muted-foreground shrink-0">{dayjs(s.at).format("D MMM, HH:mm")}</span>
-                                        ))}
-                                    </li>
-                                ))}
-                            </ol>
-                        )}
-                    </Card>
+                        {/* Progress — what's happened, and what's next */}
+                        <Card className="p-5">
+                            <h3 className="text-sm font-semibold text-foreground mb-3">Progress</h3>
+                            {job.status === "cancelled" ? (
+                                <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-3 dark:bg-red-500/10 dark:border-red-500/30">
+                                    <XCircle size={15} /> This job was cancelled{firstOf("job_cancelled") ? ` on ${dayjs(firstOf("job_cancelled")).format("D MMM, HH:mm")}` : ""}.
+                                </div>
+                            ) : (
+                                <ol className="relative pl-6">
+                                    <span className="absolute left-[7px] top-2 bottom-2 w-px bg-[var(--border)]" />
+                                    {progressSteps.map((s, i) => (
+                                        <li key={s.label} className="relative flex items-center justify-between gap-3 py-1.5">
+                                            <span className={cn(
+                                                "absolute -left-6 top-1/2 -translate-y-1/2 size-[15px] rounded-full border-2 bg-card flex items-center justify-center",
+                                                s.done ? "bg-emerald-500 border-emerald-500" : i === nextStepIndex ? "border-[var(--primary)]" : "border-slate-300"
+                                            )}>
+                                                {s.done && <Check size={9} className="text-white" strokeWidth={3} />}
+                                            </span>
+                                            <span className={cn("text-sm", s.done ? "text-foreground" : i === nextStepIndex ? "font-semibold text-foreground" : "text-muted-foreground")}>
+                                                {s.label}
+                                            </span>
+                                            {s.action ?? (s.done && s.at && (
+                                                <span className="text-xs text-muted-foreground shrink-0">{dayjs(s.at).format("D MMM, HH:mm")}</span>
+                                            ))}
+                                        </li>
+                                    ))}
+                                </ol>
+                            )}
+                        </Card>
                     </div>
                 </div>
             </div>
