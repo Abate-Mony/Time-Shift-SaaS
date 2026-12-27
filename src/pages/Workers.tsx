@@ -1,3 +1,4 @@
+import WeeklyWorkload from '@/components/WeeklyWorkload'
 import SearchComponent from '@/components/Search'
 import { Button } from '@/components/ui/button'
 import {
@@ -303,6 +304,8 @@ export function Workers() {
           </p>
         </div>
       </div>
+
+      {!onShift && <WeeklyWorkload />}
 
       {/* All workers / Clocked in now — the dashboard's Workers Active card links to the second */}
       <div className="flex gap-1 bg-muted rounded-xl p-1 mb-4 w-fit" role="tablist">

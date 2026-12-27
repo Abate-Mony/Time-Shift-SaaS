@@ -28,6 +28,11 @@ export interface ReportsPayrollWorker {
 export interface ReportsPayrollResponse {
   workers: ReportsPayrollWorker[]
   totalPayout: number
+  currency?: string
+  labourCost?: {
+    scheduledHours: number; completedScheduledHours: number; workedHours: number
+    plannedCost: number; plannedCompletedCost: number; payableCost: number; variance: number; pendingOvertimeCount: number
+  }
 }
 
 export interface ReportsTimesheetRow {

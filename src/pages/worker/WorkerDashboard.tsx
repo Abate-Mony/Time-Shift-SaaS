@@ -16,7 +16,6 @@ import { workerDashboardstats } from "./WorkerProfilepage"
 dayjs.extend(utc)
 
 const DAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
-const WEEKLY_TARGET_HOURS = 40
 const UPCOMING_SHIFTS_LIMIT = 5
 // A shift the worker hasn't accepted yet (still "pending"), or one that was
 // declined/cancelled, isn't a real commitment — it must never count toward
@@ -50,7 +49,7 @@ export default function HomeScreen() {
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const user = useOutletContext<{ user: User }>()?.user
 
-  const { jobStats, monthly } = useQuery(workerDashboardstats()).data as WorkerDashboardStats
+  const { jobStats, monthly, weeklyHoursTarget = 40 } = useQuery(workerDashboardstats()).data as WorkerDashboardStats
 
   const weekStart = startOfIsoWeek(dayjs())
   const weekEnd = weekStart.add(6, 'day')
@@ -208,18 +207,18 @@ export default function HomeScreen() {
           </div>
           <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
             <div>
-              <p className="text-xs text-muted-foreground">Total this week</p>
-              <p className="text-lg font-bold text-foreground mt-0.5">{hoursThisWeek.toFixed(hoursThisWeek % 1 ? 1 : 0)}h <span className="text-sm font-normal text-muted-foreground">/ {WEEKLY_TARGET_HOURS}h target</span></p>
+              <p className="text-xs text-muted-foreground">Scheduled this week</p>
+              <p className="text-lg font-bold text-foreground mt-0.5">{hoursThisWeek.toFixed(hoursThisWeek % 1 ? 1 : 0)}h <span className="text-sm font-normal text-muted-foreground">{weeklyHoursTarget > 0 ? `/ ${weeklyHoursTarget}h target` : ' · No target'}</span></p>
             </div>
-            <div className="flex-1 max-w-[120px] ml-4">
+            {weeklyHoursTarget > 0 && <div className="flex-1 max-w-[120px] ml-4">
               <div className="h-2 bg-muted rounded-full overflow-hidden">
                 <div
                   className="h-full bg-primary rounded-full transition-all"
-                  style={{ width: `${Math.min(100, (hoursThisWeek / WEEKLY_TARGET_HOURS) * 100)}%` }}
+                  style={{ width: `${Math.min(100, (hoursThisWeek / weeklyHoursTarget) * 100)}%` }}
                 />
               </div>
-              <p className="text-[10px] text-muted-foreground mt-1 text-right">{Math.round((hoursThisWeek / WEEKLY_TARGET_HOURS) * 100)}%</p>
-            </div>
+              <p className="text-[10px] text-muted-foreground mt-1 text-right">{Math.round((hoursThisWeek / weeklyHoursTarget) * 100)}%</p>
+            </div>}
           </div>
         </div>
       </div>

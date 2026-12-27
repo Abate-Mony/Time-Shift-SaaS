@@ -91,7 +91,7 @@ export function Dashboard() {
     return <DashboardSkeleton />
   }
 
-  const dailyTarget = stats.stats.hoursThisWeek.target > 0 ? Math.round(stats.stats.hoursThisWeek.target / 7) : 0
+  const dailyTarget = stats.stats.hoursThisWeek.target > 0 ? Math.round(stats.stats.hoursThisWeek.target / 7 * 10) / 10 : 0
   const weeklyHours = stats.hoursByDay.map(d => ({ ...d, target: dailyTarget }))
   const utilisation = stats.stats.hoursThisWeek.target > 0
     ? Math.round((stats.stats.hoursThisWeek.total / stats.stats.hoursThisWeek.target) * 100)
@@ -180,7 +180,7 @@ export function Dashboard() {
           label="Hours This Week"
           link="/reports/timesheets?period=this-week"
           value={stats.stats.hoursThisWeek.total}
-          sub={`of ${stats.stats.hoursThisWeek.target} target`}
+          sub={stats.stats.hoursThisWeek.target > 0 ? `of ${stats.stats.hoursThisWeek.target}h target` : "No weekly target"}
           icon={<Clock size={16} />}
           trend={utilisation !== null ? `${utilisation}% utilisation` : undefined}
           trendUp={(utilisation ?? 0) >= 80}
@@ -204,9 +204,9 @@ export function Dashboard() {
             <div className="flex items-center justify-between mb-5">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">Hours This Week</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Team total billable hours per day</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Team recorded hours per day</p>
               </div>
-              <Badge variant="success">{stats.stats.hoursThisWeek.total} / {stats.stats.hoursThisWeek.target} hrs</Badge>
+              <Badge variant="success">{stats.stats.hoursThisWeek.total}{stats.stats.hoursThisWeek.target > 0 ? ` / ${stats.stats.hoursThisWeek.target}` : ""} hrs</Badge>
             </div>
             <ResponsiveContainer width="100%" height={180}>
               <BarChart data={weeklyHours} barCategoryGap="30%">

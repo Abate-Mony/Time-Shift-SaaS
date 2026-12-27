@@ -60,7 +60,8 @@ const settingsFormSchema = z.object({
 
     overtimeThresholdHours: z.coerce.number({ invalid_type_error: 'Enter a number' }).min(0, "Can't be negative").max(24, 'Max 24 hours'),
     overtimeMultiplier: z.coerce.number({ invalid_type_error: 'Enter a number' }).min(1, 'Must be at least 1×').max(5, 'Max 5×'),
-    weeklyHoursTarget: z.coerce.number({ invalid_type_error: 'Enter a number' }).min(0, "Can't be negative").max(168, 'Max 168 hours'),
+    weeklyHoursTarget: z.coerce.number({ invalid_type_error: 'Enter a number' }).min(0, "Can't be negative"),
+    defaultWorkerWeeklyHours: z.coerce.number({ invalid_type_error: 'Enter a number' }).min(0, "Can't be negative").max(168, 'Max 168 hours'),
     currency: z.enum(['GBP', 'USD', 'EUR']),
     defaultPayRate: z.coerce.number({ invalid_type_error: 'Enter a number' }).min(0, "Can't be negative"),
 
@@ -88,7 +89,8 @@ const DEFAULT_FORM_VALUES: FormValues = {
     autoDeductAfterMinutes: 360,
     overtimeThresholdHours: 8,
     overtimeMultiplier: 1.5,
-    weeklyHoursTarget: 40,
+    weeklyHoursTarget: 0,
+    defaultWorkerWeeklyHours: 40,
     currency: 'GBP',
     defaultPayRate: 12.5,
     timezone: 'Europe/London',
@@ -126,6 +128,7 @@ function toFormValues(s: CompanySettings): FormValues {
         autoDeductAfterMinutes: rest.autoDeductAfterMinutes ?? DEFAULT_FORM_VALUES.autoDeductAfterMinutes,
         overtimeMultiplier: rest.overtimeMultiplier ?? DEFAULT_FORM_VALUES.overtimeMultiplier,
         weeklyHoursTarget: rest.weeklyHoursTarget ?? DEFAULT_FORM_VALUES.weeklyHoursTarget,
+        defaultWorkerWeeklyHours: rest.defaultWorkerWeeklyHours ?? DEFAULT_FORM_VALUES.defaultWorkerWeeklyHours,
         currency: rest.currency ?? DEFAULT_FORM_VALUES.currency,
         defaultPayRate: rest.defaultPayRate ?? DEFAULT_FORM_VALUES.defaultPayRate,
         timezone: rest.timezone ?? DEFAULT_FORM_VALUES.timezone,
@@ -427,6 +430,10 @@ export function Settings() {
         mutationFn: (payload: Partial<CompanySettings>) => customFetch.patch('/companies/settings', payload),
         onSuccess: (_res, _payload, _ctx) => {
             queryClient.invalidateQueries({ queryKey: ['company-settings'] })
+            queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+            queryClient.invalidateQueries({ queryKey: ['workforce-planning'] })
+            queryClient.invalidateQueries({ queryKey: ['worker-stats'] })
+            queryClient.invalidateQueries({ queryKey: ['worker-dashboard-stats'] })
             toast.success('Settings saved')
         },
         onError: (err) => {
@@ -598,9 +605,22 @@ export function Settings() {
                             {...register('overtimeMultiplier')}
                         />
                         <NumberField
-                            label="Weekly hours target"
-                            description="Target hours per week per worker — drives the utilisation figure on the dashboard."
+                            label="Default weekly hours per worker"
+                            description="Inherited by workers without a custom scheduling target. Set 0 to disable the target."
                             suffix="hrs"
+                            min={0}
+                            max={168}
+                            step="any"
+                            disabled={disabled}
+                            error={errors.defaultWorkerWeeklyHours?.message}
+                            {...register('defaultWorkerWeeklyHours')}
+                        />
+                        <NumberField
+                            label="Company-wide hours target (optional)"
+                            description="Overrides the total dashboard target. Set 0 to use the sum of active workers' targets."
+                            suffix="hrs"
+                            min={0}
+                            step="any"
                             disabled={disabled}
                             error={errors.weeklyHoursTarget?.message}
                             {...register('weeklyHoursTarget')}

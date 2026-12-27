@@ -28,6 +28,7 @@ import {
     getWorkerTimesheet,
     liftRestriction,
     setWorkerAutoAccept,
+    setWorkerWeeklyHoursTarget,
     type CreateRestrictionPayload,
     type TimesheetPeriodType,
 } from '@/utils/api-request-functions'
@@ -99,6 +100,11 @@ interface WorkerStatsResponse {
         profilePhoto?: FileRef | null
         deletionRequestedAt?: string | null
         autoAcceptAssignments: boolean
+        weeklyHoursTarget?: number | null
+        effectiveWeeklyHoursTarget?: number
+        defaultWorkerWeeklyHours?: number
+        weeklyHoursTargetUpdatedAt?: string | null
+        weeklyHoursTargetUpdatedBy?: { _id: string; fullname: string } | null
     }
     stats: {
         hoursThisWeek: number
@@ -236,6 +242,45 @@ const ChartTooltip = ({ active, payload, label }: { active?: boolean; payload?: 
         <div className="bg-card border border-[var(--border)] rounded-xl px-3 py-2.5 shadow-lg">
             <p className="text-[10px] text-muted-foreground mb-0.5">Week of {label}</p>
             <p className="text-sm font-bold text-foreground">{payload[0].value}h</p>
+        </div>
+    )
+}
+
+function WeeklyHoursTargetEditor({ worker }: { worker: WorkerStatsResponse['worker'] }) {
+    const [value, setValue] = useState(worker.weeklyHoursTarget == null ? '' : String(worker.weeklyHoursTarget))
+    const [saving, setSaving] = useState(false)
+    const inherited = worker.defaultWorkerWeeklyHours ?? 40
+    const current = worker.weeklyHoursTarget ?? null
+    const target = value.trim() === '' ? null : Number(value)
+    const invalid = target !== null && (!Number.isFinite(target) || target < 0 || target > 168)
+    const effective = worker.effectiveWeeklyHoursTarget ?? current ?? inherited
+    const save = async () => {
+        if (invalid || target === current || saving) return
+        setSaving(true)
+        try { await setWorkerWeeklyHoursTarget(worker._id, target) }
+        finally { setSaving(false) }
+    }
+    return (
+        <div className="px-5 py-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+                <p className="text-sm font-semibold text-foreground">Weekly hours target</p>
+                <p className="text-xs text-muted-foreground mt-1">{effective === 0 ? 'No target' : `${effective} hours / week`} · {current === null ? 'Company default' : 'Custom target'}</p>
+                {worker.weeklyHoursTargetUpdatedAt && (
+                    <p className="text-xs text-muted-foreground">
+                        Changed{worker.weeklyHoursTargetUpdatedBy ? ` by ${worker.weeklyHoursTargetUpdatedBy.fullname}` : ''} on {dayjs(worker.weeklyHoursTargetUpdatedAt).format('D MMM YYYY')}
+                    </p>
+                )}
+                <p className="text-xs text-muted-foreground">Scheduling target only; does not change pay or contracted hours.</p>
+            </div>
+            <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                    <input type="number" min={0} max={168} step="any" aria-label="Custom weekly hours target" placeholder={`Default: ${inherited}h`} value={value}
+                        onChange={e => setValue(e.target.value)} disabled={saving}
+                        className="w-36 px-3 h-9 text-sm rounded-lg bg-card border border-border focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                    <Button size="sm" disabled={invalid || saving || target === current} onClick={save}>{saving ? 'Saving…' : 'Save'}</Button>
+                </div>
+                <p className={`text-xs ${invalid ? 'text-red-600' : 'text-muted-foreground'}`}>{invalid ? 'Enter 0–168 hours.' : 'Blank = company default; 0 = no target.'}</p>
+            </div>
         </div>
     )
 }
@@ -781,6 +826,10 @@ export function WorkerProfile() {
                         </div>
                     ))}
                 </div>
+                {worker.role === 'worker' && <WeeklyHoursTargetEditor
+                    key={`${worker._id}:${worker.weeklyHoursTarget ?? 'default'}:${worker.defaultWorkerWeeklyHours ?? 40}:${worker.weeklyHoursTargetUpdatedAt ?? ''}`}
+                    worker={worker}
+                />}
             </Card>
 
             {/* ── Stats ────────────────────────────────────────────────────── */}

@@ -9,6 +9,7 @@ import { PlanLockBadge } from '@/components/billing/PlanLockBadge'
 import { useCompanyPlan } from '@/hooks/useCompanyPlan'
 import type { iUser } from '@/layouts/dashboardlayout'
 import { isAdminRole } from '@/utils/roles'
+import { companySettingsQuery } from '../Settings'
 import { invitationsQuery, teamQuery, type InvitationListItem, type TeamRole } from '../TeamPage'
 
 // Same two queries the Team list page's own loader ensures — pre-fetched
@@ -24,7 +25,7 @@ export const loader = (queryClient: QueryClient) => async () => {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type InviteFormError = Partial<Record<'email', string>>
+type InviteFormError = Partial<Record<'email' | 'weeklyHoursTarget', string>>
 type ApiState = 'idle' | 'submitting' | 'duplicate'
 
 interface InviteForm {
@@ -33,6 +34,7 @@ interface InviteForm {
   fullname: string
   phone: string
   payRate: string
+  weeklyHoursTarget: string
   employeeId: string
 }
 
@@ -129,6 +131,8 @@ function TeamsCreatepage() {
   // works whether it's opened via the list's own cache or a direct link.
   const { users } = useQuery(teamQuery()).data ?? { users: [] }
   const { invitations } = useQuery(invitationsQuery()).data ?? { invitations: [] }
+  const { data: settingsData } = useQuery(companySettingsQuery)
+  const defaultWorkerWeeklyHours = settingsData?.settings.defaultWorkerWeeklyHours ?? 40
   const existingEmails = [...users.map(u => u.email), ...invitations.map((i: InvitationListItem) => i.email)]
   const workerCount = users.filter(u => u.role === 'worker' && u.isActive).length
 
@@ -139,7 +143,7 @@ function TeamsCreatepage() {
     // Default straight to Manager when the worker slot is muted — no point
     // opening on a role the admin can't actually pick. A manager stays on
     // Worker regardless (it's the only role they're allowed to assign).
-    email: '', role: atWorkerCap && isAdmin ? 'manager' : 'worker', fullname: '', phone: '', payRate: '', employeeId: '',
+    email: '', role: atWorkerCap && isAdmin ? 'manager' : 'worker', fullname: '', phone: '', payRate: '', employeeId: '', weeklyHoursTarget: '',
   })
   const [errors, setErrors] = useState<InviteFormError>({})
   const [apiState, setApiState] = useState<ApiState>('idle')
@@ -154,6 +158,10 @@ function TeamsCreatepage() {
     const email = form.email.trim().toLowerCase()
     if (!email) errs.email = 'Enter an email address.'
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errs.email = 'Enter a valid email address.'
+    if (form.role === 'worker' && form.weeklyHoursTarget.trim()) {
+      const target = Number(form.weeklyHoursTarget)
+      if (!Number.isFinite(target) || target < 0 || target > 168) errs.weeklyHoursTarget = 'Enter a value between 0 and 168 hours.'
+    }
     setErrors(errs)
     return Object.keys(errs).length === 0
   }
@@ -182,6 +190,7 @@ function TeamsCreatepage() {
         phone: form.phone.trim() || undefined,
         employeeId: form.employeeId.trim() || undefined,
         payRate,
+        ...(form.role === 'worker' && { weeklyHoursTarget: form.weeklyHoursTarget.trim() ? Number(form.weeklyHoursTarget) : null }),
       })
       toast.success(`Invitation sent to ${data.invitation.email}`)
       await queryClient.invalidateQueries({ queryKey: ['invitations'] })
@@ -333,6 +342,26 @@ function TeamsCreatepage() {
                 <span className="px-3 bg-muted border-l border-border text-sm text-muted-foreground h-10 flex items-center">/ hour</span>
               </div>
               <p className="text-xs text-muted-foreground">This can be changed later and individual jobs may override it.</p>
+            </div>
+          )}
+
+          {form.role === 'worker' && (
+            <div className="flex flex-col gap-1.5 max-w-xs">
+              <label htmlFor="invite-weekly-hours" className="text-sm font-semibold text-foreground">Weekly hours target <span className="text-muted-foreground font-normal">(optional)</span></label>
+              <input
+                id="invite-weekly-hours"
+                type="number"
+                min={0}
+                max={168}
+                step="any"
+                className={ifl(errors.weeklyHoursTarget)}
+                placeholder={`Company default (${defaultWorkerWeeklyHours}h)`}
+                value={form.weeklyHoursTarget}
+                onChange={e => setForm(f => ({ ...f, weeklyHoursTarget: e.target.value }))}
+              />
+              {errors.weeklyHoursTarget
+                ? <p className="text-xs text-red-600">{errors.weeklyHoursTarget}</p>
+                : <p className="text-xs text-muted-foreground">Leave blank to inherit the company default. Enter 0 for no target. You can change this after they join.</p>}
             </div>
           )}
 

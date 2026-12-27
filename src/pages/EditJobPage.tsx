@@ -1,3 +1,5 @@
+import { previewWorkforceQuery } from '@/utils/workforcePlanning'
+import { PlanningHours } from '@/components/PlanningHours'
 import SearchLocation from '@/components/locationSearchComponent'
 import { Button } from '@/components/ui/button'
 import {
@@ -133,6 +135,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
         queryClient.invalidateQueries({
             queryKey: ["jobs"],
         });
+        queryClient.invalidateQueries({queryKey: ["workforce-planning"]});
         queryClient.invalidateQueries({
             queryKey: ["job-change-requests"],
         });
@@ -252,6 +255,13 @@ export function EditJob() {
 
     const startTime = watch("startTime")
     const endTime = watch("endTime")
+    const previewDate = watch("date")
+    const { data: plan, isFetching: planLoading, isError: planError } = useQuery({
+        ...previewWorkforceQuery({ jobId: id, date: typeof previewDate === "string" ? previewDate.slice(0,10) : "", startTime: startTime ?? "", endTime: endTime ?? "",
+            requiredWorkers: Math.max(1, Math.floor(Number(watch("requiredWorkers")) || 1)), payRate: Number(watch("payRate")) || 0 }),
+        enabled: !!id && !!job && !locked && (workerOpen || selectedWorkers.length > 0) && typeof previewDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(previewDate.slice(0,10)) && !!startTime && !!endTime && startTime !== endTime,
+    })
+    const affectedWorkers = plan?.workers.filter(w => selectedWorkers.some(s => s.email === w.email) && (w.conflict || w.availability === "partial" || w.availability === "unavailable" || w.weeks.some(week => week.overTarget))) ?? []
     const priority = watch("priority")
     const address = watch("address")
     const coordinates = watch("coordinates")
@@ -645,6 +655,9 @@ export function EditJob() {
                         Assign Workers
                     </h2>
 
+                    {!locked && affectedWorkers.length > 0 && <p className="mb-3 p-2 rounded-lg bg-amber-50 text-xs text-amber-800">{affectedWorkers.map(w => w.fullname).join(", ")}: review projected weekly hours, overlap or availability before saving.</p>}
+                    {!locked && planLoading && <p className="mb-2 text-xs text-muted-foreground">Checking projected workload…</p>}
+                    {!locked && planError && <p className="mb-2 text-xs text-muted-foreground">Workload preview unavailable.</p>}
                     {locked && (
                         <div className="mb-4 flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5">
                             <Lock size={13} className="text-amber-600 shrink-0" />
@@ -690,7 +703,7 @@ export function EditJob() {
                                         <Avatar initials={w.fullname.slice(0, 2)} size="sm" index={i} src={w.profilePhoto?.url} />
                                         <div className="flex-1 text-left">
                                             <p className="text-sm font-medium text-foreground">{w.fullname}</p>
-                                            <p className="text-xs text-muted-foreground">{w.role}</p>
+                                            {plan?.workers.find(p => p.workerId === w._id) ? <PlanningHours worker={plan.workers.find(p => p.workerId === w._id)!} /> : <p className="text-xs text-muted-foreground">{w.role}</p>}
                                         </div>
                                         <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all ${selected ? 'bg-[var(--primary)] border-[var(--primary)]' : 'border-slate-300'}`}>
                                             {selected && <Check size={11} className="text-white" />}

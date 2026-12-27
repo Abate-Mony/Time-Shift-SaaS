@@ -50,6 +50,7 @@ const SECTIONS: {
     {
         title: 'Timesheets & Time Off',
         rows: [
+            { event: 'overtime_review_reminder', label: 'Overtime review reminder', description: 'Pending overtime that has been waiting for at least 24 hours' },
             { event: 'timesheet_submitted', label: 'Timesheet submitted', description: 'When a worker submits a timesheet' },
             { event: 'time_off_requested', label: 'Time off requested', description: 'When a worker requests time off' },
         ],
