@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button'
 import { minutesLabel } from '@/utils/approvals'
 import { AlertCircle, ArrowRight, Briefcase, CheckCircle2, Clock, Flag, MapPin, Timer, Users } from 'lucide-react'
 import { useNavigate, useOutletContext } from 'react-router'
+import { GettingStartedChecklist } from '@/components/dashboard/GettingStartedChecklist'
 import { backLinkState } from '@/hooks/useBackLink'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useQuery } from '@tanstack/react-query'
@@ -110,6 +111,8 @@ export function Dashboard() {
           <Button variant="outline" size="sm" onClick={() => onNavigate('reports')}>View Reports</Button>
         </div>
       </div>
+
+      <GettingStartedChecklist />
 
       {/* Alert banner */}
       {stats.attentionNeeded && (

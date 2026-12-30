@@ -9,14 +9,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from '@/lib/utils'
-import { getNotifications } from '@/utils/api-request-functions'
+import { NotificationBell } from '@/components/NotificationBell'
 import { getInitials } from '@/utils/getInitials'
 import { logoutUser } from '@/utils/logout'
 import type { User } from '@/utils/types'
-import { useQuery } from '@tanstack/react-query'
-import { Bell, Briefcase, Building2, ChevronDown, Landmark, PanelLeft, Plus, Receipt, Search } from 'lucide-react'
+import { Briefcase, Building2, ChevronDown, Landmark, PanelLeft, Plus, Receipt, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { CommandPalette } from './CommandPalette'
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar'
 import { Button } from './ui/button'
@@ -36,21 +35,9 @@ const NEW_ITEMS = [
 ]
 
 export function TopBar({ user, onToggleSidebar }: TopBarProps) {
-  const navigate = useNavigate()
-  const onNavigate = (to: string) => {
-    navigate(to)
-  }
   const [paletteOpen, setPaletteOpen] = useState(false)
   // const { resolvedTheme, setTheme } = useTheme()
 
-  // Real unread count, not the decorative static dot this used to be —
-  // refetched periodically so it doesn't need a full page reload to update.
-  const { data } = useQuery({
-    queryKey: ['notifications', 'unread-count'],
-    queryFn: () => getNotifications(1),
-    refetchInterval: 60_000,
-  })
-  const unreadCount = data?.unreadCount ?? 0
 
   // ⌘K / Ctrl+K opens the command palette from anywhere — matches the
   // shortcut hints already shown in the account menu below.
@@ -110,17 +97,7 @@ export function TopBar({ user, onToggleSidebar }: TopBarProps) {
       </button>
 
       <div className="flex items-center gap-2 ml-auto">
-        <button
-          onClick={() => onNavigate('/notifications')}
-          className="relative w-9 h-9 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors"
-        >
-          <Bell size={16} />
-          {unreadCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-4 h-4 px-1 flex items-center justify-center bg-blue-500 text-white text-[9px] font-bold rounded-full border-2 border-card">
-              {unreadCount > 9 ? '9+' : unreadCount}
-            </span>
-          )}
-        </button>
+        <NotificationBell />
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

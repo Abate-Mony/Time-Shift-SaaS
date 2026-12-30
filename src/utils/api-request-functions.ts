@@ -1718,6 +1718,9 @@ export interface NotificationItem {
     link: string | null
     isRead: boolean
     createdAt: string
+    // "action": something waiting on the reader (a request, a review, a gap
+    // to fill). "update": news. Set by the server; older servers omit it.
+    category?: "action" | "update"
 }
 
 export interface NotificationsResponse {
@@ -1726,10 +1729,12 @@ export interface NotificationsResponse {
     totalPages: number
     total: number
     unreadCount: number
+    // Unread "action" notifications only — what the bell's badge shows.
+    actionUnreadCount?: number
 }
 
-export const getNotifications = async (page: number): Promise<NotificationsResponse> => {
-    const { data } = await customFetch.get<NotificationsResponse>("/notifications", { params: { page, limit: 20 } })
+export const getNotifications = async (page: number, category?: "action" | "update"): Promise<NotificationsResponse> => {
+    const { data } = await customFetch.get<NotificationsResponse>("/notifications", { params: { page, limit: 20, ...(category && { category }) } })
     return data
 }
 
