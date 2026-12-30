@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { runUndoable } from "@/utils/undoable"
 import { Link, useNavigate } from "react-router"
 import { useMutation } from "@tanstack/react-query"
 import toast from "react-hot-toast"
@@ -17,6 +18,22 @@ import { deleteJob } from "@/utils/api-request-functions"
 import { backLinkState } from "@/hooks/useBackLink"
 import { isJobLocked } from "@/utils/jobLock"
 import { isAllDay, liveWorkers, siteName, splitMatches, type JobListItem } from "@/utils/jobsList"
+
+// Deleting from the list: gone straight away, sent after the Undo toast.
+// deleteJob reports its own success or failure; on failure the list refreshes
+// so the job comes back.
+function deleteJobWithUndo(job: JobListItem) {
+    const id = job._id as string
+    type JobsPage = { jobs?: JobListItem[] }
+    runUndoable({
+        message: `"${job.title}" deleted`,
+        detail: "Workers won't be told until this closes",
+        apply: () => queryClient.setQueriesData<JobsPage>({ queryKey: ["jobs"] }, old =>
+            old?.jobs ? { ...old, jobs: old.jobs.filter(j => j._id !== id) } : old),
+        revert: () => queryClient.invalidateQueries({ queryKey: ["jobs"] }),
+        commit: () => deleteJob(id).catch(() => queryClient.invalidateQueries({ queryKey: ["jobs"] })),
+    })
+}
 
 const AVATAR_COLOURS = ["#0EA5E9", "#8B5CF6", "#F43F5E", "#10B981", "#F59E0B", "#6366F1", "#14B8A6", "#EC4899"]
 const colourFor = (key: string) => AVATAR_COLOURS[[...key].reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR_COLOURS.length]
@@ -246,7 +263,7 @@ export function JobRow({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             className="text-red-600 focus:text-red-600 focus:bg-red-50"
-            onSelect={() => { if (window.confirm(`Delete "${job.title}"?`)) deleteJob(job._id as string).catch(() => {}) }}
+            onSelect={() => deleteJobWithUndo(job)}
           >
             <Trash2 size={14} /> Delete job
           </DropdownMenuItem>

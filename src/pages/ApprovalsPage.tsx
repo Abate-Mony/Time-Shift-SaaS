@@ -3,6 +3,7 @@
 // (approve / adjust / reject, singly or in bulk, with history); the other
 // tabs list what's waiting and link to where it's decided today.
 import { useMemo, useState } from 'react'
+import { runUndoable } from '@/utils/undoable'
 import { useNavigate, useSearchParams, type LoaderFunctionArgs } from 'react-router'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
@@ -54,8 +55,10 @@ export const loader = (queryClient: QueryClient) => async (_: LoaderFunctionArgs
 
 // ─── Overtime tab ───────────────────────────────────────────────────────────
 
-function OvertimeRow({ item, selected, onToggle, showHistory }: {
+function OvertimeRow({ item, selected, onToggle, showHistory, onReject }: {
     item: OvertimeItem; selected: boolean; onToggle: () => void; showHistory: boolean
+    /** Reject with an Undo toast instead of sending straight away. */
+    onReject: () => void
 }) {
     const navigate = useNavigate()
     const [adjusting, setAdjusting] = useState(false)
@@ -65,6 +68,7 @@ function OvertimeRow({ item, selected, onToggle, showHistory }: {
     const pending = item.decision === 'pending'
 
     const act = async (decision: 'approve' | 'reject' | 'adjust') => {
+        if (decision === 'reject') { onReject(); return }
         setBusy(true)
         const ok = await reviewAssignmentOvertime(item.assignmentId, decision,
             decision === 'adjust' ? { approvedMinutes: hours * 60 + mins } : undefined)
@@ -134,10 +138,30 @@ function OvertimeTab() {
     const [selected, setSelected] = useState<Set<string>>(new Set())
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
     const [bulkBusy, setBulkBusy] = useState(false)
+    // Rejections waiting behind an Undo toast: hidden from the list, not sent yet.
+    const [holding, setHolding] = useState<Set<string>>(new Set())
+    const hold = (ids: string[], on: boolean) => setHolding(h => {
+        const n = new Set(h); ids.forEach(id => (on ? n.add(id) : n.delete(id))); return n
+    })
+
+    // Fewer than this many shifts: reject with Undo. More: still ask first.
+    const UNDO_LIMIT = 5
+    const rejectWithUndo = (ids: string[]) => runUndoable({
+        message: ids.length === 1 ? 'Overtime rejected' : `Overtime rejected on ${ids.length} shifts`,
+        detail: `Paid for the scheduled time only. ${ids.length === 1 ? "The worker won't" : "Workers won't"} be told until this closes.`,
+        apply: () => { hold(ids, true); setSelected(new Set()) },
+        revert: () => hold(ids, false),
+        // reviewOvertimeInBulk reports its own successes and failures; any
+        // that failed come back into the list when it refreshes.
+        commit: () => reviewOvertimeInBulk(ids, 'reject').finally(() => hold(ids, false)),
+    })
 
     const { data: allItems = [], isPending, isError, refetch } = useQuery({ ...overtimeApprovalsQuery(status, status === 'pending' ? null : month), refetchInterval: 60_000 })
     const overdueCount = allItems.filter(i => i.overdue).length
-    const items = useMemo(() => status === 'pending' && overdueOnly ? allItems.filter(i => i.overdue) : allItems,[status,overdueOnly,allItems])
+    const items = useMemo(() => {
+        const visible = allItems.filter(i => !holding.has(i.assignmentId))
+        return status === 'pending' && overdueOnly ? visible.filter(i => i.overdue) : visible
+    }, [status, overdueOnly, allItems, holding])
     const pendingItems = items.filter(i => i.decision === 'pending' && !i.hasOpenBreak)
     const selectedItems = pendingItems.filter(i => selected.has(i.assignmentId))
 
@@ -158,6 +182,7 @@ function OvertimeTab() {
 
     const bulk = async (decision: 'approve' | 'reject', ids: string[]) => {
         const verb = decision === 'approve' ? 'Approve' : 'Reject'
+        if (decision === 'reject' && ids.length < UNDO_LIMIT) { rejectWithUndo(ids); return }
         if (decision === 'reject' && !window.confirm(`${verb} overtime on ${ids.length} shift${ids.length === 1 ? '' : 's'}? They'll be paid for the scheduled time only.`)) return
         setBulkBusy(true)
         await reviewOvertimeInBulk(ids, decision)
@@ -257,7 +282,7 @@ function OvertimeTab() {
                                             <span /><span>Date</span><span>Job</span><span>Scheduled</span><span>Clocked</span><span>Over</span><span>Status</span><span className="text-right">{status === 'pending' ? 'Action' : 'Outcome'}</span>
                                         </div>
                                         {g.items.map(i => (
-                                            <OvertimeRow key={i.assignmentId} item={i} selected={selected.has(i.assignmentId)} onToggle={() => toggle(i.assignmentId)} showHistory={status !== 'pending'} />
+                                            <OvertimeRow key={i.assignmentId} item={i} selected={selected.has(i.assignmentId)} onToggle={() => toggle(i.assignmentId)} showHistory={status !== 'pending'} onReject={() => rejectWithUndo([i.assignmentId])} />
                                         ))}
                                     </>
                                 )}

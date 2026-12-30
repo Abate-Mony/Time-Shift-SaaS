@@ -61,6 +61,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Link, useNavigate, useParams } from 'react-router'
+import { runUndoable } from '@/utils/undoable'
 import { Avatar, Card, Divider, PriorityBadge, StarRating, StatusBadge } from '../components/ui'
 import { singleJob } from './EditJobPage'
 
@@ -167,6 +168,16 @@ interface CheckInMetadata {
 }
 
 type AssignedWorker = CreateJobForm["workers"][number]
+
+/** "Sam", "Sam and Jordan", "Sam, Jordan and 2 others" — workers still on the job. */
+function liveWorkerNames(workers: { fullname?: string; status?: string }[] | undefined) {
+    const names = (workers ?? [])
+        .filter(w => !["declined", "cancelled"].includes(w.status ?? ""))
+        .map(w => (w.fullname ?? "").split(" ")[0])
+        .filter(Boolean)
+    if (names.length <= 2) return names.join(" and ")
+    return `${names.slice(0, 2).join(", ")} and ${names.length - 2} other${names.length - 2 === 1 ? "" : "s"}`
+}
 
 function getWorkerBreakMinutes(w: AssignedWorker): number {
     if (!w.breaks?.length) return 0
@@ -364,13 +375,32 @@ export function JobDetail() {
     })
 
     const removeWorkerMutation = useMutation({
-        mutationFn: (worker: typeof assignedWorkers[number]) =>
-            updateJobWorkers(
+        // Works from the latest cached list, not the one from when the button
+        // was pressed: with Undo, several removals can be waiting at once.
+        mutationFn: (worker: typeof assignedWorkers[number]) => {
+            const current = queryClient.getQueryData<{ job: CreateJobForm }>(["job", id])?.job?.workers ?? assignedWorkers
+            return updateJobWorkers(
                 id!,
-                assignedWorkers.filter(w => w.email !== worker.email),
+                current.filter(w => w.email !== worker.email),
                 `${worker.fullname} removed from this job`
-            ),
+            )
+        },
     })
+
+    // Removing a worker: off the list straight away, sent after the Undo toast.
+    const removeWorkerWithUndo = (worker: typeof assignedWorkers[number]) => {
+        const key = ["job", id]
+        runUndoable({
+            message: `${worker.fullname} removed from this job`,
+            detail: "They won't be told until this closes",
+            apply: () => queryClient.setQueryData<{ job: CreateJobForm }>(key, old =>
+                old && { ...old, job: { ...old.job, workers: (old.job.workers ?? []).filter(w => w.email !== worker.email) } }),
+            revert: () => queryClient.setQueryData<{ job: CreateJobForm }>(key, old =>
+                old && { ...old, job: { ...old.job, workers: [...(old.job.workers ?? []).filter(w => w.email !== worker.email), worker] } }),
+            commit: () => removeWorkerMutation.mutateAsync(worker),
+            onError: () => queryClient.invalidateQueries({ queryKey: key }),
+        })
+    }
 
     // Approve/decline a self-claimed open shift that's waiting on this
     // manager's sign-off (job.requiresApproval) — distinct from removing a
@@ -575,6 +605,26 @@ export function JobDetail() {
             toast.error(err.response?.data?.msg ?? err.response?.data?.message ?? "Couldn't update job status. Try again."),
     })
 
+    // Cancelling: shown as cancelled straight away, but only sent (and the
+    // workers told) once the Undo toast closes. A cancelled job can't be
+    // re-published, so this short window is the only way back.
+    const cancelJobWithUndo = () => {
+        const key = ["job", id]
+        const before = queryClient.getQueryData<{ job: CreateJobForm }>(key)
+        const names = liveWorkerNames(before?.job?.workers)
+        runUndoable({
+            message: "Job cancelled",
+            detail: names ? `${names} won't be told until this closes` : undefined,
+            apply: () => {
+                queryClient.cancelQueries({ queryKey: key })
+                queryClient.setQueryData<{ job: CreateJobForm }>(key, old => old && { ...old, job: { ...old.job, status: "cancelled" } })
+            },
+            revert: () => queryClient.setQueryData(key, before),
+            commit: () => updateStatusMutation.mutateAsync("cancelled"),
+            onError: () => queryClient.invalidateQueries({ queryKey: key }),
+        })
+    }
+
     // deleteJob itself already toasts success/error and invalidates
     // ["jobs"]/["job", id] — this only needs to navigate away on success and
     // leave the dialog open on failure (e.g. a worker already clocked in)
@@ -608,7 +658,6 @@ export function JobDetail() {
     const pendingMissedShiftWorkers = assignedWorkers.filter(w => w.missedShiftReviewStatus === "pending")
     const back = useBackLink({ to: "/jobs", label: "Jobs" })
     const [deleteJobModalOpen, setDeleteJobModalOpen] = useState<boolean>(false);
-    const [cancelJobModalOpen, setCancelJobModalOpen] = useState<boolean>(false);
     // ── Redesign: layout helpers ─────────────────────────────────────────
     // On phones the page splits into three tabs (Details / Time & pay /
     // Activity) instead of one very long scroll; from lg up every section
@@ -637,7 +686,7 @@ export function JobDetail() {
         { label: duplicateJobMutation.isPending ? "Duplicating…" : "Duplicate", icon: Copy, onClick: () => duplicateJobMutation.mutate(id!), disabled: duplicateJobMutation.isPending },
         { label: "Save as template", icon: LayoutTemplate, onClick: () => setSaveTemplateOpen(true) },
         ...(job?.status !== "completed" && job?.status !== "cancelled"
-            ? [{ label: "Cancel job", icon: SquareX, onClick: () => setCancelJobModalOpen(true), danger: true }]
+            ? [{ label: "Cancel job", icon: SquareX, onClick: () => cancelJobWithUndo(), danger: true }]
             : []),
         ...(job?.status !== "completed"
             ? [{ label: "Delete job", icon: Trash2, onClick: () => setDeleteJobModalOpen(true), danger: true }]
@@ -1820,50 +1869,13 @@ export function JobDetail() {
                                         </Popover>
                                         <div className="flex gap-2.5 mt-2">
                                             {job.status !== "cancelled" && (
-                                                <Dialog open={cancelJobModalOpen} onOpenChange={setCancelJobModalOpen}>
-                                                    <DialogTrigger asChild>
-                                                        <button
-                                                            className="
-        flex-1 h-10 rounded-xl
-        border border-amber-200
-        bg-amber-50
-        text-sm font-semibold text-amber-700
-        hover:bg-amber-100
-        flex items-center justify-center gap-2
-        transition-colors cursor-pointer mt-1
-      "
-                                                        >
-                                                            <SquareX size={13} />
-                                                            Cancel Job
-                                                        </button>
-                                                    </DialogTrigger>
-                                                    <DialogContent showCloseButton={false}>
-                                                        <DialogHeader>
-                                                            <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-500/15 flex items-center justify-center mb-1">
-                                                                <TriangleAlert size={18} className="text-amber-600 dark:text-amber-400" />
-                                                            </div>
-                                                            <DialogTitle>Cancel this job?</DialogTitle>
-                                                            <DialogDescription>
-                                                                {job?.title ? <>This cancels <span className="font-semibold text-foreground">{job.title}</span> and notifies</> : "This cancels the job and notifies"} any assigned workers. You can&apos;t unassign or re-publish a cancelled job.
-                                                            </DialogDescription>
-                                                        </DialogHeader>
-                                                        <div className="flex items-center justify-end w-full gap-2">
-                                                            <DialogClose asChild>
-                                                                <Button type="button" variant="outline" disabled={updateStatusMutation.isPending}>Cancel</Button>
-                                                            </DialogClose>
-                                                            <Button
-                                                                type="button"
-                                                                className="bg-amber-500 hover:bg-amber-600 text-white"
-                                                                size="lg"
-                                                                disabled={updateStatusMutation.isPending}
-                                                                onClick={() => updateStatusMutation.mutate("cancelled", { onSuccess: () => setCancelJobModalOpen(false) })}
-                                                            >
-                                                                {updateStatusMutation.isPending && <Loader2 size={14} className="animate-spin" />}
-                                                                {updateStatusMutation.isPending ? "Cancelling…" : "Cancel Job"}
-                                                            </Button>
-                                                        </div>
-                                                    </DialogContent>
-                                                </Dialog>
+                                                <button
+                                                    onClick={cancelJobWithUndo}
+                                                    className="flex-1 h-10 rounded-xl border border-amber-200 bg-amber-50 text-sm font-semibold text-amber-700 hover:bg-amber-100 flex items-center justify-center gap-2 transition-colors cursor-pointer mt-1"
+                                                >
+                                                    <SquareX size={13} />
+                                                    Cancel Job
+                                                </button>
                                             )}
                                             <Dialog open={deleteJobModalOpen} onOpenChange={setDeleteJobModalOpen}>
                                                 <DialogTrigger asChild>
@@ -1995,7 +2007,7 @@ export function JobDetail() {
                                                     <TooltipTrigger asChild
                                                         onClick={e => {
                                                             e.stopPropagation()
-                                                            removeWorkerMutation.mutate(w)
+                                                            removeWorkerWithUndo(w)
                                                         }}
                                                     >
                                                         <button

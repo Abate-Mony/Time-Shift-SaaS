@@ -455,3 +455,8 @@ textarea {
   top: calc(50% - 1.25em);
   left: calc(50% - 1.25em);
 }
+/* Undo toast countdown bar (utils/undoable.tsx) */
+@keyframes undo-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
