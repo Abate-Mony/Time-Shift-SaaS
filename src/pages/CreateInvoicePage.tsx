@@ -11,7 +11,7 @@ import dayjs from 'dayjs'
 import { AlertTriangle, ChevronLeft, FileQuestion, Loader2, Plus, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { backLinkState } from '@/hooks/useBackLink'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ClientSearchSelect } from '@/components/client/ClientCombobox'
@@ -155,8 +155,18 @@ export function CreateInvoicePage() {
     const navigate = useNavigate()
     const { clients } = useQuery(clientsQuery()).data ?? { clients: [] }
 
-    const [clientId, setClientId] = useState('')
-    const [period, setPeriod] = useState(defaultPeriod())
+    // Opened from a client's Jobs tab ("Invoice this period"): start with that
+    // client and those dates instead of the client's billing schedule.
+    const [searchParams] = useSearchParams()
+    const linkedClient = searchParams.get('client') ?? ''
+    const linkedStart = searchParams.get('start')
+    const linkedEnd = searchParams.get('end')
+    const linkedPeriod = linkedClient && linkedStart && linkedEnd && dayjs(linkedStart).isValid() && dayjs(linkedEnd).isValid()
+        ? toRangeStrings({ start: linkedStart, end: linkedEnd })
+        : null
+
+    const [clientId, setClientId] = useState(linkedClient)
+    const [period, setPeriod] = useState(linkedPeriod ?? defaultPeriod())
     const [periodMode, setPeriodMode] = useState<'current' | 'custom'>('custom')
     const [selected, setSelected] = useState<Set<string>>(new Set())
     const [adjustments, setAdjustments] = useState<InvoiceAdjustmentInput[]>([])
@@ -175,7 +185,7 @@ export function CreateInvoicePage() {
     // Seed the period from the client's own billing schedule exactly once
     // per client selection — not on every refetch, or an in-progress manual
     // edit would get silently clobbered by a background refresh.
-    const seededForClient = useRef<string | null>(null)
+    const seededForClient = useRef<string | null>(linkedPeriod ? linkedClient : null)
     useEffect(() => {
         if (!clientId) { seededForClient.current = null; return }
         if (!billingInfo || seededForClient.current === clientId) return
