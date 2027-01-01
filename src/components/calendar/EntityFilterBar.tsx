@@ -124,7 +124,7 @@ export function EntityFilterBar({ jobs, filters, onChange, onClear }: {
     workers: workers.data ?? [],
     sites: sites.data ?? [],
   }), [jobs, clients.data, workers.data, sites.data])
-  const filtered = !!(filters.clientId || filters.workerId || filters.siteId)
+  const filtered = !!(filters.clientId || filters.workerId || filters.siteId || filters.recurringJobId)
   const directoryError = clients.isError || workers.isError || sites.isError
 
   return (
@@ -132,6 +132,9 @@ export function EntityFilterBar({ jobs, filters, onChange, onClear }: {
       <SearchableFilter icon={Building2} label="Client" plural="clients" value={filters.clientId} options={options.clients} onChange={id => onChange('clientId', id)} loading={clients.isLoading} />
       <SearchableFilter icon={Users} label="Worker" plural="workers" value={filters.workerId} options={options.workers} onChange={id => onChange('workerId', id)} loading={workers.isLoading} />
       <SearchableFilter icon={MapPin} label="Site" plural="sites" value={filters.siteId} options={options.sites} onChange={id => onChange('siteId', id)} loading={sites.isLoading} />
+      {filters.recurringJobId && <button type="button" onClick={() => onChange('recurringJobId', '')} className="flex items-center gap-2 h-9 px-3 rounded-lg border border-primary/60 bg-primary/5 text-primary text-xs font-medium" aria-label="Clear recurring schedule filter">
+        Recurring schedule <X size={13} aria-hidden />
+      </button>}
       {filtered && (
         <button type="button" onClick={onClear} className="flex items-center gap-1.5 h-9 px-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 rounded-lg">
           <X size={14} aria-hidden /> Clear filters

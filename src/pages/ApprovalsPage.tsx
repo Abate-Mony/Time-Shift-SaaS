@@ -130,7 +130,7 @@ function OvertimeRow({ item, selected, onToggle, showHistory, onReject }: {
     )
 }
 
-function OvertimeTab() {
+function OvertimeTab({ workerId, clearWorker }: { workerId: string; clearWorker: () => void }) {
     const [status, setStatus] = useState<OvertimeStatusFilter>('pending')
     const [month, setMonth] = useState(dayjs().format('YYYY-MM'))
     const [overdueOnly, setOverdueOnly] = useState(false)
@@ -156,7 +156,8 @@ function OvertimeTab() {
         commit: () => reviewOvertimeInBulk(ids, 'reject').finally(() => hold(ids, false)),
     })
 
-    const { data: allItems = [], isPending, isError, refetch } = useQuery({ ...overtimeApprovalsQuery(status, status === 'pending' ? null : month), refetchInterval: 60_000 })
+    const { data: unfilteredItems = [], isPending, isError, refetch } = useQuery({ ...overtimeApprovalsQuery(status, status === 'pending' ? null : month), refetchInterval: 60_000 })
+    const allItems = useMemo(() => workerId ? unfilteredItems.filter(i => i.worker._id === workerId) : unfilteredItems, [workerId, unfilteredItems])
     const overdueCount = allItems.filter(i => i.overdue).length
     const items = useMemo(() => {
         const visible = allItems.filter(i => !holding.has(i.assignmentId))
@@ -209,6 +210,7 @@ function OvertimeTab() {
 
     return (
         <>
+            {workerId && <div className="flex items-center justify-between mb-3 rounded-lg border border-border px-3 py-2 text-xs"><span>Worker: {allItems[0]?.worker.fullname ?? 'Selected worker'}</span><button type="button" onClick={clearWorker} className="text-primary font-semibold hover:underline">Clear worker filter</button></div>}
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <div className="flex flex-wrap gap-2">
                     {STATUS_FILTERS.map(f => (
@@ -393,7 +395,7 @@ export function Approvals() {
 
             {tab === 'overtime' && <>
                 {!!summary?.overtime.overdueCount && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{summary.overtime.overdueCount} overtime {summary.overtime.overdueCount === 1 ? 'review is' : 'reviews are'} overdue. Prioritise these before preparing payroll.</div>}
-                <OvertimeTab />
+                <OvertimeTab key={params.get('workerId') ?? ''} workerId={params.get('workerId') ?? ''} clearWorker={() => setParams(previous => { const next = new URLSearchParams(previous); next.delete('workerId'); return next })} />
             </>}
             {tab === 'missed' && <MissedTab />}
             {tab === 'time-off' && <TimeOffTab />}

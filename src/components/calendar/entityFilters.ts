@@ -4,6 +4,7 @@ export interface CalendarEntityFilters {
   clientId: string
   workerId: string
   siteId: string
+  recurringJobId?: string
 }
 
 export interface FilterOption {
@@ -23,7 +24,8 @@ export type EntityFilterOptions = {
 export function matchesCalendarEntities(job: CreateJobForm, filters: CalendarEntityFilters): boolean {
   return (!filters.clientId || job.client?._id === filters.clientId) &&
     (!filters.workerId || (job.workers ?? []).some(worker => worker.worker === filters.workerId)) &&
-    (!filters.siteId || job.site === filters.siteId)
+    (!filters.siteId || job.site === filters.siteId) &&
+    (!filters.recurringJobId || job.recurringJob === filters.recurringJobId)
 }
 
 function mergeOptions(directory: FilterOption[], scheduled: FilterOption[]): FilterOption[] {

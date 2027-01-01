@@ -1,3 +1,4 @@
+import { calendarJobLink } from '@/components/calendar/calendarLinks'
 import { SaveAsTemplateDialog } from "@/components/job-templates/SaveAsTemplateDialog"
 import AssignWorkersModal from '@/components/AssignWorkersModal'
 import { Input } from '@/components/ui/input'
@@ -904,6 +905,9 @@ export function JobDetail() {
                         <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1"><Calendar size={11} /> When</p>
                         <p className="text-sm sm:text-[15px] font-semibold text-foreground mt-1">{formatDate(job.date, "ddd, D MMM YYYY")}</p>
                         <p className="text-xs text-muted-foreground mt-0.5">{job.startTime} – {job.endTime} · {formatDuration(job.minutes)} per worker</p>
+                        <Link to={calendarJobLink(id!, job.date)} state={backLinkState(job.title)} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800 mt-1">
+                            <Calendar size={12} /> View in calendar
+                        </Link>
                     </div>
                     <div className="pt-4 pl-3 lg:px-5 border-l border-[var(--border)] min-w-0">
                         <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1"><MapPin size={11} /> Where</p>

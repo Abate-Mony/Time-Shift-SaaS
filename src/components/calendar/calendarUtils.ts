@@ -11,6 +11,8 @@ export interface JobIssue {
   kind: IssueKind
   message: string
   detail: string
+  relatedJobId?: string
+  workerId?: string
 }
 
 /** "09:30" → 9.5. Returns null for anything unparseable. */
@@ -84,8 +86,8 @@ export function findIssues(jobs: CreateJobForm[]): Map<string, JobIssue[]> {
         for (const w of activeWorkers(B)) {
           if (!idsA.has(w.worker)) continue
           const name = w.fullname || 'A worker'
-          add({ jobId: A._id!, kind: 'conflict', message: `${name} is double-booked`, detail: `${name} is also on “${B.title}” ${B.startTime}–${B.endTime}.` })
-          add({ jobId: B._id!, kind: 'conflict', message: `${name} is double-booked`, detail: `${name} is also on “${A.title}” ${A.startTime}–${A.endTime}.` })
+          add({ jobId: A._id!, kind: 'conflict', relatedJobId: B._id!, workerId: w.worker, message: `${name} is double-booked`, detail: `${name} is also on “${B.title}” ${B.startTime}–${B.endTime}.` })
+          add({ jobId: B._id!, kind: 'conflict', relatedJobId: A._id!, workerId: w.worker, message: `${name} is double-booked`, detail: `${name} is also on “${A.title}” ${A.startTime}–${A.endTime}.` })
         }
       }
     }

@@ -1,3 +1,4 @@
+import { calendarEntityLink } from '@/components/calendar/calendarLinks'
 import { useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -1138,7 +1139,10 @@ export function RecurringJobDetail() {
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button onClick={() => onNavigate(calendarEntityLink('recurringJobId', id), backLinkState(detail.templateJob.title))} className="h-9 px-4 text-sm font-semibold text-muted-foreground border border-border rounded-xl hover:bg-muted flex items-center gap-2">
+                        <Calendar size={13} /> View calendar
+                    </button>
                     <button
                         onClick={() => setShowEdit(true)}
                         className="h-9 px-4 text-sm font-semibold text-muted-foreground border border-border rounded-xl hover:bg-muted transition-colors flex items-center gap-2"

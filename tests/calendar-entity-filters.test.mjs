@@ -56,3 +56,12 @@ test('cross-client overlaps still flag the filtered client job', () => {
   assert.ok(companyIssues.get(first._id)?.some(issue => issue.detail.includes(second.title)))
   assert.equal(findIssues(visible).has(first._id), false)
 })
+
+test('a recurring filter scopes the calendar without hiding external conflicts', () => {
+  const recurring = { ...first, recurringJob: 'schedule-a' }
+  assert.equal(matchesCalendarEntities(recurring, { ...all, recurringJobId: 'schedule-a' }), true)
+  assert.equal(matchesCalendarEntities(second, { ...all, recurringJobId: 'schedule-a' }), false)
+  const issues = findIssues([recurring, second])
+  assert.deepEqual(issues.get('one').find(i => i.kind === 'conflict').relatedJobId, 'two')
+  assert.equal(issues.get('two').find(i => i.kind === 'conflict').workerId, 'worker-a')
+})
