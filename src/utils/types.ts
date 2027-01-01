@@ -178,6 +178,7 @@ export type CreateJobForm = Omit<z.infer<typeof createJobSchema>, "client" | "wo
   // the id; `siteSnapshot` is the historical name/contact/instructions as
   // they were at scheduling time — never re-synced if the Site changes later.
   site?: string | null;
+  recurringJob?: string | null;
   siteSnapshot?: import("./types/site").JobSiteSnapshot | null;
   // Set when this Job was created from an accepted Quote — see
   // jobController.ts's resolveSourceQuote. Read-only once a Job exists;

@@ -1,3 +1,5 @@
+import { siteDetailQuery } from '@/utils/sites'
+import { clientDetailQuery } from '@/utils/clients'
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -298,6 +300,14 @@ export function CreateJob() {
   const [aiAssumptions, setAiAssumptions] = useState<string[]>([])
   const [locationMode, setLocationMode] = useState<"site" | "custom">("custom")
   const [selectedSite, setSelectedSite] = useState<ComboboxSite | null>(null)
+  // Site shortcut: resolve both records through the existing tenant-scoped API.
+  const linkedSiteId = searchParams.get("siteId")
+  const linkedSiteQuery = useQuery({ ...siteDetailQuery(linkedSiteId ?? ""), enabled: !!linkedSiteId })
+  const linkedSite = linkedSiteQuery.data?.site
+  const linkedClientId = typeof linkedSite?.client === "string" ? linkedSite.client : linkedSite?.client?._id
+  const linkedClientQuery = useQuery({ ...clientDetailQuery(linkedClientId ?? ""), enabled: !!linkedSiteId && !!linkedClientId })
+  const prefilledSiteRef = useRef(false)
+
 
   // ── Accepted-quote prefill ──────────────────────────────────
   // /create-job?quote=<id> — reuses CreateQuote.tsx's own authenticated
@@ -672,6 +682,17 @@ export function CreateJob() {
     }
     if (site.geofenceMode) setValue("geofenceMode", site.geofenceMode, { shouldValidate: true })
   }
+
+  useEffect(() => {
+    const client = linkedClientQuery.data?.client
+    if (prefilledSiteRef.current || !linkedSiteId || !linkedSite || !client ||
+      linkedSite.status !== "active" || client.status !== "active" || quoteId || bookingRequestId) return
+    prefilledSiteRef.current = true
+    if (selectedClient || selectedSite || form.formState.isDirty) return
+    handleClientSelect(client)
+    setLocationMode("site")
+    handleSiteSelect(linkedSite)
+  }, [linkedSiteId, linkedSite, linkedClientQuery.data])
 
   // Applies the accepted Quote's commercial terms exactly once, the moment
   // it first becomes available — never on every refetch/render, or a
@@ -1216,6 +1237,15 @@ export function CreateJob() {
           </div>
         )}
 
+        {linkedSiteId && currentStep === 1 && (
+          linkedSiteQuery.isError || linkedClientQuery.isError || linkedSite?.status === "inactive" || linkedClientQuery.data?.client.status === "inactive"
+            ? <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">The original site or client is unavailable. Select an active one before creating the job.</p>
+            : linkedSiteQuery.isLoading || linkedClientQuery.isLoading
+              ? <p className="mb-3 text-xs text-muted-foreground">Loading site and client details…</p>
+              : selectedSite?._id === linkedSiteId
+                ? <p className="mb-3 text-xs text-muted-foreground">Site and client preselected. Review the details before scheduling.</p>
+                : null
+        )}
         {currentStep === 1 && (
           <TemplatePicker
             activeId={appliedTemplate?._id ?? null}

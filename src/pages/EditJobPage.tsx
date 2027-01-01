@@ -90,6 +90,10 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     const formData = await request.formData()
     const raw = Object.fromEntries(formData) as Record<string, string>
     const payload: Record<string, unknown> = { ...raw }
+    // Only the calendar is a supported return destination; never trust a
+    // caller-provided URL for an arbitrary redirect or forward it to the API.
+    const calendarReturn = raw.returnTo?.startsWith("/calendar?") ? raw.returnTo : null
+    delete payload.returnTo
 
     // Advanced options — openToClaims/requiresApproval are always present
     // (toggles default to false/true either way); clockInGraceMinutes and
@@ -136,11 +140,12 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
             queryKey: ["jobs"],
         });
         queryClient.invalidateQueries({queryKey: ["workforce-planning"]});
+        queryClient.invalidateQueries({queryKey: ["calendar"]});
         queryClient.invalidateQueries({
             queryKey: ["job-change-requests"],
         });
         // Land back in the inbox this edit came from, if it did.
-        return redirect(raw.jobChangeRequestId ? "/requests" : "/jobs")
+        return redirect(raw.jobChangeRequestId ? "/requests" : calendarReturn ?? "/jobs")
     } catch (err) {
         let errorM
 
@@ -1022,6 +1027,7 @@ export function EditJob() {
                 <input type="hidden" name="openToClaims" value={String(openToClaims)} />
                 <input type="hidden" name="requiresApproval" value={String(requiresApproval)} />
                 <input type="hidden" name="checklist" value={JSON.stringify(checklist)} />
+                {searchParams.get("returnTo")?.startsWith("/calendar?") && <input type="hidden" name="returnTo" value={searchParams.get("returnTo")!} />}
                 {jobChangeRequestId && <input type="hidden" name="jobChangeRequestId" value={jobChangeRequestId} />}
 
                 {/* Instructions & Attachments */}

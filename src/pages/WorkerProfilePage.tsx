@@ -1,3 +1,4 @@
+import { calendarEntityLink } from '@/components/calendar/calendarLinks'
 import { useState, type ReactNode } from 'react'
 import {
     ChevronLeft, Mail, Phone, Calendar, Clock, MapPin,
@@ -793,6 +794,7 @@ export function WorkerProfile() {
                     </div>
                     {statusLine && <div className="sm:hidden -mt-2 [&>div]:flex [&>div]:w-full">{statusLine}</div>}
                     <div className="flex items-center gap-2 flex-wrap">
+                        <Button variant="outline" size="sm" onClick={() => onNavigate(calendarEntityLink('workerId', workerId))}><Calendar size={13} /> View calendar</Button>
                         <Button variant="outline" size="sm"><MessageSquare size={13} /> Message</Button>
                         <Button variant="outline" size="sm"><Edit size={13} /> Edit</Button>
                         <Button size="sm" onClick={() => onNavigate('/create-job')}><Plus size={13} /> Assign job</Button>
@@ -803,6 +805,10 @@ export function WorkerProfile() {
                                 </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('tab', 'timesheets'); return next })}>View timesheets</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => onNavigate(`/reports/payroll?${new URLSearchParams({ workerId })}`)}>View payroll</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => onNavigate(`/approvals?${new URLSearchParams({ tab: 'overtime', workerId })}`)}>View overtime</DropdownMenuItem>
+
                                 {restriction ? (
                                     <DropdownMenuItem onClick={handleLift} disabled={lifting} className="text-emerald-700">
                                         <ShieldCheck size={14} /> {lifting ? 'Lifting…' : 'Lift restriction'}

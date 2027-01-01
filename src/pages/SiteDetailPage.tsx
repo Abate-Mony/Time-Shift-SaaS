@@ -1,3 +1,4 @@
+import { calendarEntityLink } from '@/components/calendar/calendarLinks'
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link, useNavigate, useParams, type LoaderFunctionArgs } from 'react-router'
@@ -9,7 +10,7 @@ import {
 } from 'lucide-react'
 import customFetch from '@/utils/customFetch'
 import { queryClient } from '@/lib/queryClient'
-import { useBackLink } from '@/hooks/useBackLink'
+import { backLinkState, useBackLink } from '@/hooks/useBackLink'
 import { siteDetailQuery, type SiteJobSummary } from '@/utils/sites'
 import { clientsQuery } from '@/utils/clients'
 import type { Client } from '@/utils/types/client'
@@ -189,7 +190,9 @@ export function SiteDetailPage() {
                             )}
                         </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {site.status === 'active' && <Link to={`/create-job?${new URLSearchParams({ siteId: site._id })}`} state={backLinkState(site.name)} className="h-9 px-4 bg-primary text-primary-foreground rounded-xl text-sm font-semibold flex items-center gap-1.5 hover:bg-primary/90"><Briefcase size={13} /> Create job</Link>}
+                        <Link to={calendarEntityLink('siteId', site._id)} state={backLinkState(site.name)} className="h-9 px-4 border border-border rounded-xl text-sm font-semibold flex items-center gap-1.5 hover:bg-muted"><Calendar size={13} /> View calendar</Link>
                         <button
                             onClick={() => setShowEdit(true)}
                             className="h-9 px-4 border border-[var(--border)] text-foreground text-sm font-semibold rounded-xl hover:bg-muted transition-colors flex items-center gap-1.5"

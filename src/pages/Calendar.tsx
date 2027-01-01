@@ -1,3 +1,4 @@
+import { ConflictResolutionSheet, type ConflictSelection } from '@/components/calendar/ConflictResolutionSheet'
 import { Button } from '@/components/ui/button'
 import {
   Drawer,
@@ -93,7 +94,7 @@ const chipClass = (job: CreateJobForm, flagged: boolean) =>
 
 type IssueRow = { job: CreateJobForm; issues: JobIssue[] }
 
-const NeedsAttention = ({ rows, companyWide }: { rows: IssueRow[]; companyWide: boolean }) => {
+const NeedsAttention = ({ rows, companyWide, onResolve }: { rows: IssueRow[]; companyWide: boolean; onResolve: (job: CreateJobForm, issue: JobIssue) => void }) => {
   if (rows.length === 0) return null
   return (
     <div className="bg-card rounded-xl border border-[var(--border)] p-4 mb-3 flex-none">
@@ -106,22 +107,23 @@ const NeedsAttention = ({ rows, companyWide }: { rows: IssueRow[]; companyWide: 
       {companyWide && <p className="text-[11px] text-muted-foreground mb-2">All jobs in this date range</p>}
       <div className="flex flex-col gap-2 max-h-56 overflow-y-auto scrollto">
         {rows.map(({ job, issues }) => (
-          <Link
-            key={job._id}
-            to={`/jobs/${job._id}`}
-            state={backLinkState('Calendar')}
-            className="flex gap-2.5 items-start rounded-lg border border-[var(--border)] p-2.5 hover:border-amber-500 hover:bg-[var(--warning-bg)] transition-colors"
-          >
-            <AlertTriangle size={14} className="text-amber-600 shrink-0 mt-0.5" aria-hidden />
-            <span className="min-w-0">
-              <span className="block text-xs font-semibold text-foreground">
-                {issues.map(i => i.message).join(' · ')}
+          <div key={job._id} className="rounded-lg border border-border p-2.5 space-y-2">
+            <Link to={`/jobs/${job._id}`} state={backLinkState('Calendar')} className="flex gap-2 items-start hover:underline">
+              <AlertTriangle size={14} className="text-amber-600 shrink-0 mt-0.5" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-foreground">{job.title}</span>
+                <span className="block text-[11px] text-muted-foreground truncate">{dayjs.utc(job.date).format('ddd D')} · {job.startTime}–{job.endTime}</span>
               </span>
-              <span className="block text-[11px] text-muted-foreground truncate">
-                {dayjs.utc(job.date).format('ddd D')} · {job.startTime} · {job.title}
-              </span>
-            </span>
-          </Link>
+            </Link>
+            {issues.map((issue, index) => (
+              <div key={`${issue.kind}-${issue.relatedJobId ?? ''}-${issue.workerId ?? ''}-${index}`} className="flex flex-wrap justify-between items-center gap-1.5 text-xs">
+                <span className="text-amber-900 dark:text-amber-200">{issue.message}</span>
+                {issue.kind === 'conflict' && issue.relatedJobId && issue.workerId
+                  ? <button type="button" onClick={() => onResolve(job, issue)} className="rounded-md border border-amber-300 px-2 py-1 font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950">Resolve conflict</button>
+                  : <Link to={`/jobs/${job._id}`} state={backLinkState('Calendar')} className="font-semibold text-primary hover:underline">Review</Link>}
+              </div>
+            ))}
+          </div>
         ))}
       </div>
     </div>
@@ -136,6 +138,7 @@ const DisplayCalendar = ({
   issues,
   selectedJobId,
   onOpenDay,
+  onResolve,
 }: {
   selectedDate: string | null
   selectedJobs: CreateJobForm[]
@@ -144,12 +147,13 @@ const DisplayCalendar = ({
   issues: Map<string, JobIssue[]>
   selectedJobId?: string | null
   onOpenDay?: () => void
+  onResolve: (job: CreateJobForm, issue: JobIssue) => void
 }) => {
   // Bring the job picked in the grid into view in this panel
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!selectedJobId) return
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-job-id="${selectedJobId}"]`)
+    const el = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-job-id]') ?? []).find(node => node.dataset.jobId === selectedJobId)
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [selectedJobId, selectedDate])
   return (
@@ -173,7 +177,7 @@ const DisplayCalendar = ({
         }
       }}
       className='flex flex-col max-h-[calc(100svh-10rem)]   scrollto!'>
-      <NeedsAttention rows={issueRows} companyWide={companyWide} />
+      <NeedsAttention rows={issueRows} companyWide={companyWide} onResolve={onResolve} />
       <div ref={listRef} className="bg-card rounded-xl border border-[var(--border)] p-5 flex-1 min-h-48 overflow-y-auto scrollto">
         <div className="flex items-center justify-between gap-2 mb-1">
           <h3 className="text-sm font-semibold text-foreground">
@@ -298,14 +302,24 @@ export function Calendar() {
   const clientId = searchQuery.get('clientId') ?? ''
   const workerId = searchQuery.get('workerId') ?? ''
   const siteId = searchQuery.get('siteId') ?? ''
-  const entityFilters = useMemo<CalendarEntityFilters>(() => ({ clientId, workerId, siteId }), [clientId, workerId, siteId])
-  const hasEntityFilters = !!(clientId || workerId || siteId)
+  const recurringJobId = searchQuery.get('recurringJobId') ?? ''
+  const linkedJobId = searchQuery.get('jobId')
+  const entityFilters = useMemo<CalendarEntityFilters>(() => ({ clientId, workerId, siteId, recurringJobId }), [clientId, workerId, siteId, recurringJobId])
+  const hasEntityFilters = !!(clientId || workerId || siteId || recurringJobId)
   const scopedJobs = useMemo(() => jobs.filter(job => matchesCalendarEntities(job, entityFilters)), [jobs, entityFilters])
   const [selectedDate, setSelectedDate] = useState<string | null>(() => {
     const todayKey = dayjs().format('YYYY-MM-DD')
     return todayKey >= start && todayKey <= end ? todayKey : currentDate.format('YYYY-MM-DD')
   })
   const [open, setOpen] = useState(false)
+  const [resolution, setResolution] = useState<ConflictSelection | null>(null)
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(linkedJobId)
+  const openResolution = (job: CreateJobForm, issue: JobIssue) => {
+    const relatedJob = jobs.find(item => item._id === issue.relatedJobId)
+    if (!relatedJob || !issue.workerId) return
+    setOpen(false)
+    setResolution({ job, relatedJob, issue })
+  }
   // Must match the side detail panel's own breakpoint (`lg:block` below) —
   // otherwise there's a dead range where the drawer is suppressed here but
   // the panel isn't visible yet, and selecting a day shows nothing.
@@ -341,6 +355,24 @@ export function Calendar() {
     }
   })
   const [onlyIssues, setOnlyIssues] = useState(false)
+  const appliedFocusRef = useRef<string | null>(null)
+  // A linked job should not disappear just because its status was hidden on
+  // the previous calendar visit. Leave the persisted preference unchanged.
+  useEffect(() => {
+    if (!linkedJobId) { appliedFocusRef.current = null; return }
+    if (appliedFocusRef.current === linkedJobId) return
+    const target = jobs.find(job => job._id === linkedJobId)
+    if (!target) return
+    appliedFocusRef.current = linkedJobId
+    setSelectedJobId(linkedJobId)
+    setSelectedDate(jobDateStr(target))
+    setHiddenStatuses(previous => {
+      const status = target.status as FilterStatus
+      if (!previous.has(status)) return previous
+      const next = new Set(previous); next.delete(status); return next
+    })
+    if (!isDesktop) setOpen(true)
+  }, [linkedJobId, jobs, isDesktop])
   const updateHidden = (next: Set<FilterStatus>) => {
     setHiddenStatuses(next)
     try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next])) } catch { /* storage unavailable */ }
@@ -394,25 +426,27 @@ export function Calendar() {
 
   const navUnit = view
 
-  const prev = () => setCurrentDate(d => d.subtract(1, navUnit))
-  const next = () => setCurrentDate(d => d.add(1, navUnit))
+  const clearFocus = () => { setSelectedJobId(null); if (linkedJobId) handleFiltersChange({ jobId: null }) }
+  const prev = () => { clearFocus(); setCurrentDate(d => d.subtract(1, navUnit)) }
+  const next = () => { clearFocus(); setCurrentDate(d => d.add(1, navUnit)) }
   const goToday = () => {
+    clearFocus()
     setCurrentDate(dayjs())
     setSelectedDate(dayjs().format('YYYY-MM-DD'))
   }
 
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
   const visibleSelectedJobId = selectedJobs.some(job => job._id === selectedJobId) ? selectedJobId : null
   const changeEntityFilter = (key: keyof CalendarEntityFilters, value: string) => {
     setSelectedJobId(null)
-    handleFiltersChange({ [key]: value || null })
+    handleFiltersChange({ [key]: value || null, jobId: null })
   }
   const clearEntityFilters = () => {
     setSelectedJobId(null)
-    handleFiltersChange({ clientId: null, workerId: null, siteId: null })
+    handleFiltersChange({ clientId: null, workerId: null, siteId: null, recurringJobId: null, jobId: null })
   }
 
   const selectDay = (dateStr: string) => {
+    clearFocus()
     setSelectedDate(dateStr)
     setSelectedJobId(null)
     if (isDesktop) return
@@ -422,6 +456,7 @@ export function Calendar() {
   // Clicking a job in the grid shows its day in the panel (drawer on mobile)
   // with that job highlighted; the panel card links through to the job page
   const selectJob = (dateStr: string, jobId: string) => {
+    if (linkedJobId) handleFiltersChange({ jobId: null })
     setSelectedDate(dateStr)
     setSelectedJobId(jobId)
     if (isDesktop) return
@@ -662,6 +697,7 @@ export function Calendar() {
             selectedDate={selectedDate}
             selectedJobs={selectedJobs}
             issueRows={issueRows}
+            onResolve={openResolution}
             companyWide={hasEntityFilters}
             issues={issues}
             selectedJobId={visibleSelectedJobId}
@@ -685,6 +721,7 @@ export function Calendar() {
               selectedDate={selectedDate}
               selectedJobs={selectedJobs}
               issueRows={issueRows}
+            onResolve={openResolution}
               companyWide={hasEntityFilters}
               issues={issues}
               selectedJobId={visibleSelectedJobId}
@@ -698,6 +735,7 @@ export function Calendar() {
           </DrawerFooter>
         </DrawerContent>
       </Drawer>
+      {resolution && <ConflictResolutionSheet key={`${resolution.job._id}-${resolution.issue.relatedJobId}-${resolution.issue.workerId}`} selection={resolution} onClose={() => setResolution(null)} returnTo={`/calendar?${searchQuery.toString()}`} />}
     </div>
   )
 }

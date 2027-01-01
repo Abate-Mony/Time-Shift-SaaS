@@ -8,8 +8,8 @@ import { useQuery, type QueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { ChevronLeft, Download, Loader2, Mail, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate, useParams, type LoaderFunctionArgs } from 'react-router'
-import { useBackLink } from '@/hooks/useBackLink'
+import { Link, useNavigate, useParams, type LoaderFunctionArgs } from 'react-router'
+import { backLinkState, useBackLink } from '@/hooks/useBackLink'
 import toast from 'react-hot-toast'
 import { SendWithTemplateDialog } from '@/components/invoiceTemplates/SendWithTemplateDialog'
 
@@ -299,6 +299,7 @@ export function InvoiceDetail() {
                                             ? 'Fixed job charge'
                                             : `${li.startTime ?? ''}${li.startTime && li.endTime ? '–' : ''}${li.endTime ?? ''} · ${li.hours}h × ${formatCurrency(li.rate)}/hour`}
                                     </p>
+                                    {li.job && <Link to={`/jobs/${li.job}`} state={backLinkState(`Invoice ${invoice.invoiceNumber}`)} className="inline-flex text-xs font-semibold text-primary hover:underline mt-2 print:hidden">View job →</Link>}
                                 </div>
                             ))}
                         </div>
