@@ -1,3 +1,5 @@
+import { useMediaQuery } from 'react-responsive'
+import { RecurringScheduleCard } from '@/components/RecurringScheduleCard'
 import { calendarJobLink } from '@/components/calendar/calendarLinks'
 import { SaveAsTemplateDialog } from "@/components/job-templates/SaveAsTemplateDialog"
 import AssignWorkersModal from '@/components/AssignWorkersModal'
@@ -282,6 +284,7 @@ export function JobDetail() {
     const navigate = useNavigate()
     const onNavigate = (path: string, state?: object) => navigate(path, state ? { state } : undefined)
     const job = useQuery(singleJob(id))?.data?.job!
+    const isDesktop = useMediaQuery({ minWidth: 1024 })
     const attachmentInputRef = useRef<HTMLInputElement>(null)
 
     // Which invoice(s), if any, already cover this job's billable work.
@@ -975,6 +978,10 @@ export function JobDetail() {
                     )
                 })()}
             </Card>
+
+            {!isDesktop && job.recurringJob && <div className="lg:hidden mb-4">
+                <RecurringScheduleCard key={job.recurringJob} scheduleId={job.recurringJob} jobTitle={job.title} />
+            </div>}
 
             {/* Phones: one-tap actions for when you're out and about */}
             <div className="grid grid-cols-3 gap-2 mb-3 lg:hidden">
@@ -1786,6 +1793,7 @@ export function JobDetail() {
                 <div className="flex flex-col gap-5">
 
                     <div className={tabSection("details")}>
+                        {isDesktop && job.recurringJob && <RecurringScheduleCard key={job.recurringJob} scheduleId={job.recurringJob} jobTitle={job.title} />}
                         {/* Manager actions */}
                         <Card className="p-5">
                             <h3 className="text-sm font-semibold text-foreground mb-3">Status & actions</h3>

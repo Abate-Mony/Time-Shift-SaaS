@@ -105,3 +105,20 @@ export const  statusLabel=(s: AssignmentStatus)=> {
   return s.charAt(0).toUpperCase() + s.slice(1).replace('-', ' ')
 }
 
+
+/** Links are navigational only: the stop intent opens a confirmation dialog. */
+export function recurringScheduleLink(scheduleId: string, stop = false): string {
+  const path = `/jobs/recurring/recurring-job-detail/${encodeURIComponent(scheduleId)}`
+  return stop ? `${path}?action=stop` : path
+}
+
+export function hasRecurringStopIntent(search: string): boolean {
+  return new URLSearchParams(search).get('action') === 'stop'
+}
+
+export function withoutRecurringStopIntent(search: string): string {
+  const params = new URLSearchParams(search)
+  params.delete('action')
+  const next = params.toString()
+  return next ? `?${next}` : ''
+}

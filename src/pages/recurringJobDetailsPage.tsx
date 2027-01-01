@@ -1,16 +1,17 @@
 import { calendarEntityLink } from '@/components/calendar/calendarLinks'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
     ChevronLeft, Edit2, Pencil, StopCircle, PlayCircle, RotateCcw,
     X, AlertTriangle, Clock, Users, Calendar, Info, MapPin,
 } from 'lucide-react'
 import {
-    fmtDate, fmtDateLong, describeRecurrence,
+    fmtDate, fmtDateLong, describeRecurrence, hasRecurringStopIntent, withoutRecurringStopIntent,
     type Frequency, type RecurringDetail, type RecurringOccurrence,
 } from '@/utils/recurring'
-import { useNavigate, useParams, type LoaderFunctionArgs } from 'react-router'
-import { backLinkState } from '@/hooks/useBackLink'
+import { useLocation, useNavigate, useParams, type LoaderFunctionArgs } from 'react-router'
+import { backLinkState, useBackLink } from '@/hooks/useBackLink'
+import { recurringJobDetailQuery } from '@/utils/recurringQueries'
 import { useMutation, useQuery, type QueryClient } from '@tanstack/react-query'
 import customFetch from '@/utils/customFetch'
 import { queryClient } from '@/lib/queryClient'
@@ -27,27 +28,20 @@ import { parseRateInput } from '@/utils/workerPay'
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
-type ScheduleDoc = Omit<RecurringDetail, 'occurrences'>
-
-const recurringJobDetailQuery = (id: string) => ({
-    queryKey: ['recurring-job', id],
-    queryFn: async () => {
-        const { data } = await customFetch.get<{
-            schedule: ScheduleDoc
-            occurrences: RecurringDetail['occurrences']
-        }>(`/recurring-jobs/${id}`)
-        return data
-    },
-})
-
 export const loader = (queryClient: QueryClient) => async ({ params }: LoaderFunctionArgs) => {
-    await queryClient.ensureQueryData(recurringJobDetailQuery(params.id as string))
+    // The card may have cached this schedule; refresh it before displaying
+    // cancellation choices, counts and the current active state.
+    await queryClient.fetchQuery({ ...recurringJobDetailQuery(params.id as string), staleTime: 0 })
     return null
 }
 
 const invalidateSchedule = (id: string) => {
     queryClient.invalidateQueries({ queryKey: ['recurring-job', id] })
     queryClient.invalidateQueries({ queryKey: ['recurring-jobs'] })
+    queryClient.invalidateQueries({ queryKey: ['job'] })
+    queryClient.invalidateQueries({ queryKey: ['jobs'] })
+    queryClient.invalidateQueries({ queryKey: ['calendar'] })
+    queryClient.invalidateQueries({ queryKey: ['workforce-planning'] })
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -94,15 +88,17 @@ function StopScheduleDialog({
     onClose,
     loading,
 }: {
-    upcomingCount: number
+    upcomingCount?: number
     onConfirm: (cancelFutureJobs: boolean) => void
     onClose: () => void
     loading: boolean
 }) {
     const [choice, setChoice] = useState<'keep' | 'cancel'>('keep')
+    const canCancel = typeof upcomingCount === 'number' && upcomingCount > 0
+    const cancelSelected = choice === 'cancel'
 
     return (
-        <Backdrop onClose={onClose}>
+        <Backdrop onClose={() => { if (!loading) onClose() }}>
             <div className="bg-card rounded-2xl shadow-2xl overflow-hidden">
                 <div className="px-6 pt-6 pb-5 border-b border-border flex items-start justify-between">
                     <div>
@@ -112,7 +108,7 @@ function StopScheduleDialog({
                         </div>
                         <p className="text-sm text-muted-foreground">Choose what should happen to shifts that have already been created.</p>
                     </div>
-                    <button onClick={onClose} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors ml-3 shrink-0">
+                    <button aria-label="Close confirmation" disabled={loading} onClick={onClose} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors ml-3 shrink-0">
                         <X size={15} />
                     </button>
                 </div>
@@ -121,18 +117,20 @@ function StopScheduleDialog({
                     {/* Option A */}
                     <button
                         type="button"
+                        disabled={loading}
+                        aria-pressed={!cancelSelected}
                         onClick={() => setChoice('keep')}
-                        className={`w-full text-left p-4 rounded-xl border-2 transition-all ${choice === 'keep' ? 'border-[var(--primary)] bg-[var(--primary)]/[0.03]' : 'border-border hover:border-slate-300'
+                        className={`w-full text-left p-4 rounded-xl border-2 transition-all ${!cancelSelected ? 'border-[var(--primary)] bg-[var(--primary)]/[0.03]' : 'border-border hover:border-slate-300'
                             }`}
                     >
                         <div className="flex items-start gap-3">
-                            <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 transition-all ${choice === 'keep' ? 'border-[var(--primary)]' : 'border-slate-300'}`}>
-                                {choice === 'keep' && <div className="w-2 h-2 rounded-full bg-[var(--primary)]" />}
+                            <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 transition-all ${!cancelSelected ? 'border-[var(--primary)]' : 'border-slate-300'}`}>
+                                {!cancelSelected && <div className="w-2 h-2 rounded-full bg-[var(--primary)]" />}
                             </div>
                             <div>
                                 <p className="text-sm font-bold text-foreground mb-0.5">Stop it repeating</p>
                                 <p className="text-sm text-muted-foreground leading-relaxed">
-                                    No new shifts will be created. The <strong className="text-foreground">{upcomingCount}</strong> already scheduled shifts stay as they are.
+                                    No new shifts will be created. Already scheduled shifts stay as they are.
                                 </p>
                             </div>
                         </div>
@@ -141,18 +139,20 @@ function StopScheduleDialog({
                     {/* Option B */}
                     <button
                         type="button"
+                        disabled={loading || !canCancel}
+                        aria-pressed={cancelSelected}
                         onClick={() => setChoice('cancel')}
-                        className={`w-full text-left p-4 rounded-xl border-2 transition-all ${choice === 'cancel' ? 'border-red-400 bg-red-50/40' : 'border-border hover:border-slate-300'
+                        className={`w-full text-left p-4 rounded-xl border-2 transition-all disabled:opacity-60 disabled:cursor-not-allowed ${cancelSelected ? 'border-red-400 bg-red-50/40' : 'border-border hover:border-slate-300'
                             }`}
                     >
                         <div className="flex items-start gap-3">
-                            <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 transition-all ${choice === 'cancel' ? 'border-red-500' : 'border-slate-300'}`}>
-                                {choice === 'cancel' && <div className="w-2 h-2 rounded-full bg-red-500" />}
+                            <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 transition-all ${cancelSelected ? 'border-red-500' : 'border-slate-300'}`}>
+                                {cancelSelected && <div className="w-2 h-2 rounded-full bg-red-500" />}
                             </div>
                             <div>
                                 <p className="text-sm font-bold text-foreground mb-0.5">Stop it and cancel upcoming shifts</p>
                                 <p className="text-sm text-muted-foreground leading-relaxed">
-                                    Stops the schedule and also cancels <strong className="text-foreground">{upcomingCount}</strong> upcoming shifts. Workers who already accepted will be notified.
+                                    {upcomingCount == null ? 'The number of eligible shifts could not be verified. Bulk cancellation is unavailable until the schedule is refreshed.' : upcomingCount === 0 ? 'No upcoming shifts are eligible for cancellation.' : <>Stops the schedule and cancels <strong className="text-foreground">{upcomingCount}</strong> upcoming, unstarted shifts. Affected workers who already accepted will be notified.</>}
                                 </p>
                             </div>
                         </div>
@@ -160,17 +160,17 @@ function StopScheduleDialog({
                 </div>
 
                 <div className="px-6 py-4 border-t border-border flex items-center justify-end gap-3">
-                    <button onClick={onClose} className="h-9 px-4 text-sm font-semibold text-muted-foreground border border-border rounded-xl hover:bg-muted transition-colors">
+                    <button disabled={loading} onClick={onClose} className="h-9 px-4 text-sm font-semibold text-muted-foreground border border-border rounded-xl hover:bg-muted transition-colors">
                         Keep schedule running
                     </button>
                     <button
-                        onClick={() => onConfirm(choice === 'cancel')}
-                        disabled={loading}
-                        className={`h-9 px-5 text-sm font-bold text-white rounded-xl transition-colors disabled:opacity-60 flex items-center gap-2 ${choice === 'cancel' ? 'bg-red-600 hover:bg-red-700' : 'bg-[var(--primary)] hover:bg-primary/90'
+                        onClick={() => onConfirm(cancelSelected)}
+                        disabled={loading || (cancelSelected && !canCancel)}
+                        className={`h-9 px-5 text-sm font-bold text-white rounded-xl transition-colors disabled:opacity-60 flex items-center gap-2 ${cancelSelected ? 'bg-red-600 hover:bg-red-700' : 'bg-[var(--primary)] hover:bg-primary/90'
                             }`}
                     >
                         {loading && <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />}
-                        {loading ? 'Stopping…' : choice === 'cancel' ? `Stop & cancel ${upcomingCount} shifts` : 'Stop schedule'}
+                        {loading ? 'Stopping…' : cancelSelected ? canCancel ? `Stop & cancel ${upcomingCount} shifts` : 'Cancel unavailable' : 'Stop schedule'}
                     </button>
                 </div>
             </div>
@@ -1016,16 +1016,24 @@ function OccurrencesTabs({
 export function RecurringJobDetail() {
     const { id } = useParams() as { id: string }
     const navigate = useNavigate()
+    const location = useLocation()
+    const back = useBackLink({ to: '/jobs/recurring', label: 'Recurring Shifts' })
     const onNavigate = (path: string, state?: object) => navigate(path, state ? { state } : undefined)
 
-    const { schedule, occurrences } = useQuery(recurringJobDetailQuery(id)).data as {
-        schedule: ScheduleDoc
-        occurrences: RecurringDetail['occurrences']
-    }
+    const { schedule, occurrences, cancellableUpcomingCount } = useQuery(recurringJobDetailQuery(id)).data!
     const detail: RecurringDetail = { ...schedule, occurrences }
     const active = detail.active
 
-    const [showStop, setShowStop] = useState(false)
+    const [stopForId, setStopForId] = useState<string | null>(null)
+    useEffect(() => { setStopForId(null) }, [id])
+    useEffect(() => { if (!active) setStopForId(null) }, [active])
+    // Consume the intent once, with router state preserved, so refresh/dismiss
+    // doesn't reopen the dialog or perform any cancellation on its own.
+    useEffect(() => {
+        if (!hasRecurringStopIntent(location.search)) return
+        if (active) setStopForId(id)
+        navigate({ pathname: location.pathname, search: withoutRecurringStopIntent(location.search), hash: location.hash }, { replace: true, state: location.state })
+    }, [active, id, location.pathname, location.search, location.hash, location.state, navigate])
     const [showRestart, setShowRestart] = useState(false)
     const [showEdit, setShowEdit] = useState(false)
     const [restartError, setRestartError] = useState<string | null>(null)
@@ -1046,7 +1054,7 @@ export function RecurringJobDetail() {
         mutationFn: (cancelFutureJobs: boolean) =>
             customFetch.patch(`/recurring-jobs/${id}/cancel`, { cancelFutureJobs }),
         onSuccess: ({ data }) => {
-            setShowStop(false)
+            setStopForId(null)
             invalidateSchedule(id)
             toast.success(data.message)
             if (data.notifiedWorkers?.length) {
@@ -1114,10 +1122,10 @@ export function RecurringJobDetail() {
         <div className="p-6 max-w-8xl mx-x-auto">
             {/* Back link */}
             <button
-                onClick={() => onNavigate('/jobs/recurring')}
+                onClick={() => onNavigate(back.to)}
                 className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-5"
             >
-                <ChevronLeft size={15} /> Recurring Shifts
+                <ChevronLeft size={15} /> {back.label}
             </button>
 
             {/* Header */}
@@ -1152,7 +1160,7 @@ export function RecurringJobDetail() {
 
                     {active ? (
                         <button
-                            onClick={() => setShowStop(true)}
+                            onClick={() => setStopForId(id)}
                             className="h-9 px-4 text-sm font-semibold text-red-600 border border-red-200 rounded-xl hover:bg-red-50 transition-colors flex items-center gap-2"
                         >
                             <StopCircle size={13} /> Stop schedule
@@ -1202,11 +1210,11 @@ export function RecurringJobDetail() {
 
             {/* Dialogs */}
             <AnimatePresence>
-                {showStop && (
+                {active && stopForId === id && (
                     <StopScheduleDialog
-                        upcomingCount={detail.upcomingCount}
+                        upcomingCount={cancellableUpcomingCount}
                         onConfirm={cancelFutureJobs => stopMutation.mutate(cancelFutureJobs)}
-                        onClose={() => setShowStop(false)}
+                        onClose={() => { if (!stopMutation.isPending) setStopForId(null) }}
                         loading={stopMutation.isPending}
                     />
                 )}
