@@ -179,11 +179,20 @@ export function ClientDetailsaJobsPage() {
                     </button>
                 )}
                 </div>
-                <Link to={"/create-job"}
-                    className="h-8 px-3.5 bg-[var(--primary)] text-white text-xs font-bold rounded-xl hover:bg-primary/90 transition-colors flex items-center gap-1.5"
-                >
-                    <Plus size={12} /> Create job
-                </Link>
+                <div className="flex items-center gap-2 flex-wrap">
+                    <Link
+                        to={`/calendar?${new URLSearchParams({ clientId: client._id, view: 'month', ...(range ? { start: range.start } : {}) })}`}
+                        state={backLinkState(client.name)}
+                        className="h-8 px-3 rounded-xl border border-border bg-card text-foreground text-xs font-semibold hover:bg-muted transition-colors flex items-center gap-1.5"
+                    >
+                        <Calendar size={13} /> View calendar
+                    </Link>
+                    <Link to={"/create-job"}
+                        className="h-8 px-3.5 bg-[var(--primary)] text-white text-xs font-bold rounded-xl hover:bg-primary/90 transition-colors flex items-center gap-1.5"
+                    >
+                        <Plus size={12} /> Create job
+                    </Link>
+                </div>
             </div>
 
             {range && (
