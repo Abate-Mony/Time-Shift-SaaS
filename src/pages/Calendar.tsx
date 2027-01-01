@@ -28,6 +28,8 @@ import AnimatedHeadLessUi from '@/components/animated-headless-ui'
 import { WeekTimeGrid } from '@/components/calendar/WeekTimeGrid'
 import { findIssues, jobDateStr, jobSpan, STATUS_FILTERS, type FilterStatus, type JobIssue } from '@/components/calendar/calendarUtils'
 import { StatusFilterBar } from '@/components/calendar/StatusFilterBar'
+import { EntityFilterBar } from '@/components/calendar/EntityFilterBar'
+import { matchesCalendarEntities, type CalendarEntityFilters } from '@/components/calendar/entityFilters'
 dayjs.extend(utc)
 dayjs.extend(isoWeek)
 
@@ -37,14 +39,14 @@ const calendarQuery = (params: Record<string, string>) => {
   const start = params.start || dayjs().startOf('month').format('YYYY-MM-DD')
   const end = params.end || dayjs(start).endOf('month').format('YYYY-MM-DD')
 
-  const queryParams = { ...params, start, end }
-
+  // Fetch the complete date range regardless of display filters: conflicts
+  // must still detect overlaps between jobs belonging to different clients.
   return {
-    queryKey: ['calendar', { start, end, status: params.status ?? 'all' }],
+    queryKey: ['calendar', { start, end, status: 'all' }],
     queryFn: async () => {
       const { data } = await customFetch.get<{
         jobs: CreateJobForm[]
-      }>('/calendar', { params: queryParams })
+      }>('/calendar', { params: { start, end } })
       return data
     },
   }
@@ -91,7 +93,7 @@ const chipClass = (job: CreateJobForm, flagged: boolean) =>
 
 type IssueRow = { job: CreateJobForm; issues: JobIssue[] }
 
-const NeedsAttention = ({ rows }: { rows: IssueRow[] }) => {
+const NeedsAttention = ({ rows, companyWide }: { rows: IssueRow[]; companyWide: boolean }) => {
   if (rows.length === 0) return null
   return (
     <div className="bg-card rounded-xl border border-[var(--border)] p-4 mb-3 flex-none">
@@ -101,6 +103,7 @@ const NeedsAttention = ({ rows }: { rows: IssueRow[] }) => {
           {rows.length}
         </span>
       </div>
+      {companyWide && <p className="text-[11px] text-muted-foreground mb-2">All jobs in this date range</p>}
       <div className="flex flex-col gap-2 max-h-56 overflow-y-auto scrollto">
         {rows.map(({ job, issues }) => (
           <Link
@@ -129,6 +132,7 @@ const DisplayCalendar = ({
   selectedDate,
   selectedJobs,
   issueRows,
+  companyWide,
   issues,
   selectedJobId,
   onOpenDay,
@@ -136,6 +140,7 @@ const DisplayCalendar = ({
   selectedDate: string | null
   selectedJobs: CreateJobForm[]
   issueRows: IssueRow[]
+  companyWide: boolean
   issues: Map<string, JobIssue[]>
   selectedJobId?: string | null
   onOpenDay?: () => void
@@ -168,7 +173,7 @@ const DisplayCalendar = ({
         }
       }}
       className='flex flex-col max-h-[calc(100svh-10rem)]   scrollto!'>
-      <NeedsAttention rows={issueRows} />
+      <NeedsAttention rows={issueRows} companyWide={companyWide} />
       <div ref={listRef} className="bg-card rounded-xl border border-[var(--border)] p-5 flex-1 min-h-48 overflow-y-auto scrollto">
         <div className="flex items-center justify-between gap-2 mb-1">
           <h3 className="text-sm font-semibold text-foreground">
@@ -190,7 +195,7 @@ const DisplayCalendar = ({
 
         {selectedJobs?.length === 0 ? (
           <EmptyState
-            title='No jobs on this day'
+            title={companyWide ? 'No matching jobs on this day' : 'No jobs on this day'}
             icon={<Luggage />}
             action={<Link to={`/create-job`}>
               <Button>
@@ -266,10 +271,10 @@ export function Calendar() {
 
   // Initialise the displayed date / view from the URL, falling back to today
   const startParam = searchQuery.get('start')
-  //check if view is on localstorage and if so use that as the default view, otherwise use the view from the URL or default to 'month'
-  const viewParam = localStorage.getItem('calendarView') || searchQuery.get('view')
-  // remove: const [view, setView] = useState<ViewMode>(viewParam ?? 'month')
-  const view = (viewParam as ViewMode) ?? 'month'
+  // Explicit links (including a client's calendar shortcut) take precedence
+  // over the saved preference. Reject unknown view values.
+  const viewParam = searchQuery.get('view') || localStorage.getItem('calendarView')
+  const view: ViewMode = viewParam === 'week' || viewParam === 'day' ? viewParam : 'month'
   const [currentDate, setCurrentDate] = useState(() => dayjs(startParam || undefined))
 
   const year = currentDate.year()
@@ -290,7 +295,16 @@ export function Calendar() {
 
   const { data, isLoading } = useQuery(calendarQuery({ start, end }))
   const jobs = useMemo(() => data?.jobs ?? [], [data])
-  const [selectedDate, setSelectedDate] = useState<string | null>(() => dayjs().format('YYYY-MM-DD'))
+  const clientId = searchQuery.get('clientId') ?? ''
+  const workerId = searchQuery.get('workerId') ?? ''
+  const siteId = searchQuery.get('siteId') ?? ''
+  const entityFilters = useMemo<CalendarEntityFilters>(() => ({ clientId, workerId, siteId }), [clientId, workerId, siteId])
+  const hasEntityFilters = !!(clientId || workerId || siteId)
+  const scopedJobs = useMemo(() => jobs.filter(job => matchesCalendarEntities(job, entityFilters)), [jobs, entityFilters])
+  const [selectedDate, setSelectedDate] = useState<string | null>(() => {
+    const todayKey = dayjs().format('YYYY-MM-DD')
+    return todayKey >= start && todayKey <= end ? todayKey : currentDate.format('YYYY-MM-DD')
+  })
   const [open, setOpen] = useState(false)
   // Must match the side detail panel's own breakpoint (`lg:block` below) —
   // otherwise there's a dead range where the drawer is suppressed here but
@@ -301,17 +315,20 @@ export function Calendar() {
     handleFiltersChange({ start, end, view })
   }, [view, start, end])
 
-  // In day view there's no grid to click, so the displayed day is always
-  // whatever the user navigated prev/next to
+  // Keep the detail panel within the visible range when moving to another
+  // month/week/day or opening a calendar link for a historical period.
   useEffect(() => {
-    if (view === 'day') setSelectedDate(currentDate.format('YYYY-MM-DD'))
-  }, [view, currentDate])
+    setSelectedDate(previous =>
+      view === 'day' || !previous || previous < start || previous > end
+        ? currentDate.format('YYYY-MM-DD')
+        : previous)
+  }, [view, currentDate, start, end])
 
   // Compare in UTC — stored dates like 2026-08-09T23:00:00.000Z must land on the 9th,
   // not shift to the 10th via local-timezone conversion
   const getJobsForDate = useCallback(
-    (dateStr: string) => jobs.filter(j => jobDateStr(j) === dateStr),
-    [jobs],
+    (dateStr: string) => scopedJobs.filter(j => jobDateStr(j) === dateStr),
+    [scopedJobs],
   )
   // Status filters double as the colour key. Hidden statuses are remembered
   // per browser so e.g. "hide completed" sticks between visits.
@@ -346,9 +363,10 @@ export function Calendar() {
   )
   const statusCounts = useMemo(() => {
     const counts = Object.fromEntries(STATUS_FILTERS.map(f => [f.status, 0])) as Record<FilterStatus, number>
-    for (const j of jobs) if (j.status && j.status in counts) counts[j.status as FilterStatus]++
+    for (const j of scopedJobs) if (j.status && j.status in counts) counts[j.status as FilterStatus]++
     return counts
-  }, [jobs])
+  }, [scopedJobs])
+  const scopedIssueCount = useMemo(() => scopedJobs.filter(job => job._id && issues.has(job._id)).length, [scopedJobs, issues])
   const issueRows = useMemo<IssueRow[]>(
     () =>
       jobs
@@ -384,6 +402,15 @@ export function Calendar() {
   }
 
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
+  const visibleSelectedJobId = selectedJobs.some(job => job._id === selectedJobId) ? selectedJobId : null
+  const changeEntityFilter = (key: keyof CalendarEntityFilters, value: string) => {
+    setSelectedJobId(null)
+    handleFiltersChange({ [key]: value || null })
+  }
+  const clearEntityFilters = () => {
+    setSelectedJobId(null)
+    handleFiltersChange({ clientId: null, workerId: null, siteId: null })
+  }
 
   const selectDay = (dateStr: string) => {
     setSelectedDate(dateStr)
@@ -510,11 +537,18 @@ export function Calendar() {
             </button>
           </div>
 
+          <EntityFilterBar
+            jobs={jobs}
+            filters={entityFilters}
+            onChange={changeEntityFilter}
+            onClear={clearEntityFilters}
+          />
+
           <StatusFilterBar
             counts={statusCounts}
             hidden={hiddenStatuses}
             onToggle={toggleStatus}
-            issueCount={issueRows.length}
+            issueCount={scopedIssueCount}
             onlyIssues={onlyIssues}
             onToggleIssues={() => setOnlyIssues(v => !v)}
             onReset={() => { updateHidden(new Set()); setOnlyIssues(false) }}
@@ -614,7 +648,7 @@ export function Calendar() {
               getJobsForDate={getJobsForDate}
               issues={issues}
               selectedDate={selectedDate}
-              selectedJobId={selectedJobId}
+              selectedJobId={visibleSelectedJobId}
               onSelectDay={selectDay}
               onSelectJob={selectJob}
               isVisible={isVisible}
@@ -628,8 +662,9 @@ export function Calendar() {
             selectedDate={selectedDate}
             selectedJobs={selectedJobs}
             issueRows={issueRows}
+            companyWide={hasEntityFilters}
             issues={issues}
-            selectedJobId={selectedJobId}
+            selectedJobId={visibleSelectedJobId}
             onOpenDay={view === 'day' ? undefined : openDay}
           />
         </div>
@@ -650,8 +685,9 @@ export function Calendar() {
               selectedDate={selectedDate}
               selectedJobs={selectedJobs}
               issueRows={issueRows}
+              companyWide={hasEntityFilters}
               issues={issues}
-              selectedJobId={selectedJobId}
+              selectedJobId={visibleSelectedJobId}
               onOpenDay={view === 'day' ? undefined : openDay}
             />
           </div>
