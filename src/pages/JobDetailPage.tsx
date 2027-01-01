@@ -655,6 +655,56 @@ export function JobDetail() {
     // "worked longer than scheduled" heuristic above — this is what actually
     // gates payroll, and what a manager needs to resolve before approving.
     const pendingOvertimeWorkers = assignedWorkers.filter(w => w.overtimeStatus === "pending")
+
+    // Action buttons for one worker's time log — shared by the desktop table
+    // row and the phone card so the two can't drift apart.
+    const timeLogActions = (w: (typeof assignedWorkers)[number], labelled = false) => (
+                <div className="flex items-center gap-1 shrink-0">
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <button
+                                type="button"
+                                onClick={e => { e.stopPropagation(); openManualEntry(w) }}
+                                className={cn("h-7 rounded-lg flex items-center justify-center gap-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors shrink-0", labelled ? "px-2 text-xs font-semibold border border-[var(--border)]" : "w-7")}
+                            >
+                                <Pencil size={13} />{labelled && "Record hours"}
+                            </button>
+                        </TooltipTrigger>
+                        <TooltipContent>Record hours worked</TooltipContent>
+                    </Tooltip>
+                    {["pending", "accepted"].includes(w.status ?? "") && !isJobLocked(job) && (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <button
+                                    type="button"
+                                    onClick={e => { e.stopPropagation(); openPayRateEditor(w) }}
+                                    className={cn("h-7 rounded-lg flex items-center justify-center gap-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors shrink-0", labelled ? "px-2 text-xs font-semibold border border-[var(--border)]" : "w-7")}
+                                >
+                                    <Banknote size={13} />{labelled && "Pay rate"}
+                                </button>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                                {w.payRateIsCustom ? `${formatCurrency(w.payRate ?? 0)}/hr · own rate` : "Set own pay rate"}
+                            </TooltipContent>
+                        </Tooltip>
+                    )}
+                    {!w.checkedInAt && !["completed", "cancelled", "declined"].includes(w.status ?? "") && (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <button
+                                    type="button"
+                                    onClick={e => { e.stopPropagation(); setNoShowWorker(w); setNoShowReason("") }}
+                                    className={cn("h-7 rounded-lg flex items-center justify-center gap-1 text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0", labelled ? "px-2 text-xs font-semibold border border-[var(--border)]" : "w-7")}
+                                >
+                                    <Ban size={13} />{labelled && "No-show"}
+                                </button>
+                            </TooltipTrigger>
+                            <TooltipContent>Mark as no-show</TooltipContent>
+                        </Tooltip>
+                    )}
+                </div>
+    )
+
     const pendingMissedShiftWorkers = assignedWorkers.filter(w => w.missedShiftReviewStatus === "pending")
     const back = useBackLink({ to: "/jobs", label: "Jobs" })
     const [deleteJobModalOpen, setDeleteJobModalOpen] = useState<boolean>(false);
@@ -1546,7 +1596,69 @@ export function JobDetail() {
                                         <Download size={12} /> Export
                                     </button>
                                 </div>
-                                <div className="overflow-x-auto"><div className="min-w-[680px]">
+                                {/* Phones: one card per worker, nothing scrolls sideways. */}
+                                <div className="md:hidden divide-y divide-border">
+                                    {assignedWorkers.map((w, i) => {
+                                        const breakMinutes = getWorkerBreakMinutes(w)
+                                        const workedMinutes = getWorkerMinutes(w)
+                                        const isOvertime = !!w.checkedInAt && !!job?.minutes && workedMinutes > job.minutes
+                                        const missed = !w.checkedInAt && !!w.missedShiftDetectedAt
+                                        return (
+                                            <div key={w.email} className={cn("px-4 py-3.5", isOvertime && "bg-amber-50/40")}>
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onNavigate(`/workers/${w.worker}/worker-profile`, backLinkState(job.title))}
+                                                        className="flex items-center gap-2.5 min-w-0 text-left"
+                                                    >
+                                                        <Avatar initials={getInitials(w.fullname)} size="sm" index={i} src={w.profilePhoto?.url} />
+                                                        <span className="text-sm font-semibold text-foreground truncate">{w.fullname}</span>
+                                                    </button>
+                                                    <div className="flex flex-wrap justify-end gap-1 shrink-0">
+                                                        {isOvertime && (
+                                                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+                                                                <Flag size={9} /> +{formatDuration(workedMinutes - job.minutes!)} over
+                                                            </span>
+                                                        )}
+                                                        {missed && <span className="text-[10px] font-semibold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full">Missed</span>}
+                                                        {w.cancellationType === "no_show" && <span className="text-[10px] font-semibold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full">No-show</span>}
+                                                        {w.manuallyAdjusted && <span className="text-[10px] font-semibold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">Manually entered</span>}
+                                                    </div>
+                                                </div>
+                                                {w.checkedInAt ? (
+                                                    <>
+                                                        <div className="flex items-baseline gap-1.5 mt-2.5 text-[15px] font-bold mono">
+                                                            {dayjs(w.checkedInAt).format("HH:mm")}
+                                                            <span className="text-muted-foreground font-normal text-xs">→</span>
+                                                            {w.checkedOutAt
+                                                                ? dayjs(w.checkedOutAt).format("HH:mm")
+                                                                : <span className="flex items-center gap-1 text-sm text-blue-600"><span className="w-1.5 h-1.5 bg-blue-500 rounded-full pulse-dot" />Live</span>}
+                                                            <span className="text-xs font-normal text-muted-foreground font-sans">
+                                                                · {breakMinutes > 0 ? `${formatDuration(breakMinutes)} break` : "no break"}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex gap-3 mt-1 text-xs text-muted-foreground">
+                                                            <span>Billable <b className={isOvertime ? "text-amber-700" : "text-emerald-700"}>{formatDuration(workedMinutes)}</b></span>
+                                                            {!!job?.minutes && <span>Booked {formatDuration(job.minutes)}</span>}
+                                                            {w.payRateIsCustom && <span>{formatCurrency(w.payRate ?? 0)}/hr own rate</span>}
+                                                        </div>
+                                                    </>
+                                                ) : (
+                                                    <p className="text-xs text-muted-foreground mt-2">No clock-in recorded</p>
+                                                )}
+                                                <div className="flex items-center justify-end gap-1 mt-2.5">
+                                                    {timeLogActions(w, true)}
+                                                </div>
+                                            </div>
+                                        )
+                                    })}
+                                    <div className="flex items-center justify-between px-4 py-3 bg-muted/60">
+                                        <p className="text-xs font-bold text-foreground">Estimated Total Billable</p>
+                                        <p className="text-xs font-bold text-emerald-700">{formatDuration(totalMinutes)}</p>
+                                    </div>
+                                </div>
+
+                                <div className="hidden md:block overflow-x-auto"><div className="min-w-[680px]">
 
                                     {/* Table header */}
                                     <div className="grid grid-cols-[2fr_1fr_1fr_1fr_1fr_auto] gap-4 px-5 py-2.5 bg-muted/60 border-b border-[var(--border)] items-center">
@@ -1617,50 +1729,7 @@ export function JobDetail() {
                                                             </span>
                                                         )}
                                                     </div>
-                                                    <div className="flex items-center gap-1 shrink-0">
-                                                        <Tooltip>
-                                                            <TooltipTrigger asChild>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={e => { e.stopPropagation(); openManualEntry(w) }}
-                                                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors shrink-0"
-                                                                >
-                                                                    <Pencil size={13} />
-                                                                </button>
-                                                            </TooltipTrigger>
-                                                            <TooltipContent>Record hours worked</TooltipContent>
-                                                        </Tooltip>
-                                                        {["pending", "accepted"].includes(w.status ?? "") && !isJobLocked(job) && (
-                                                            <Tooltip>
-                                                                <TooltipTrigger asChild>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={e => { e.stopPropagation(); openPayRateEditor(w) }}
-                                                                        className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors shrink-0"
-                                                                    >
-                                                                        <Banknote size={13} />
-                                                                    </button>
-                                                                </TooltipTrigger>
-                                                                <TooltipContent>
-                                                                    {w.payRateIsCustom ? `${formatCurrency(w.payRate ?? 0)}/hr · own rate` : "Set own pay rate"}
-                                                                </TooltipContent>
-                                                            </Tooltip>
-                                                        )}
-                                                        {!w.checkedInAt && !["completed", "cancelled", "declined"].includes(w.status ?? "") && (
-                                                            <Tooltip>
-                                                                <TooltipTrigger asChild>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={e => { e.stopPropagation(); setNoShowWorker(w); setNoShowReason("") }}
-                                                                        className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors shrink-0"
-                                                                    >
-                                                                        <Ban size={13} />
-                                                                    </button>
-                                                                </TooltipTrigger>
-                                                                <TooltipContent>Mark as no-show</TooltipContent>
-                                                            </Tooltip>
-                                                        )}
-                                                    </div>
+                                                    {timeLogActions(w)}
                                                 </div>
                                             )
                                         })}
