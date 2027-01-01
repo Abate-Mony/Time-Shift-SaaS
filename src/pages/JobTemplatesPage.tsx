@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import { queryClient } from '@/lib/queryClient'
+import { runUndoable } from '@/utils/undoable'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import toast from 'react-hot-toast'
@@ -28,11 +30,17 @@ function Stat({ icon: Icon, children }: { icon: typeof Clock; children: React.Re
 function TemplateCard({ t, onEdit, onUse }: { t: JobTemplate; onEdit: () => void; onUse: () => void }) {
   const hours = templateHours(t)
   const price = templatePrice(t)
-  const remove = async () => {
-    if (!window.confirm(`Delete the “${t.name}” template? Jobs already made from it aren't affected.`)) return
-    try { await deleteJobTemplate(t._id); toast.success('Template deleted') }
-    catch (e) { toast.error(templateErrorMessage(e, "Couldn't delete the template.")) }
-  }
+  // Gone straight away, deleted for real after the Undo toast.
+  const remove = () => runUndoable({
+    message: `“${t.name}” template deleted`,
+    detail: "Jobs already made from it aren't affected",
+    apply: () => queryClient.setQueryData<JobTemplate[]>(['job-templates'], old => old?.filter(x => x._id !== t._id)),
+    revert: () => queryClient.invalidateQueries({ queryKey: ['job-templates'] }),
+    commit: () => deleteJobTemplate(t._id).catch(e => {
+      toast.error(templateErrorMessage(e, "Couldn't delete the template."))
+      return queryClient.invalidateQueries({ queryKey: ['job-templates'] })
+    }),
+  })
   return (
     <article className="bg-card border border-[var(--border)] rounded-2xl p-5 flex flex-col gap-3.5 hover:border-slate-300 hover:shadow-sm transition">
       <div className="flex items-start gap-3">
